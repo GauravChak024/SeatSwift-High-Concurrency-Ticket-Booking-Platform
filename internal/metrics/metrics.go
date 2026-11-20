@@ -1,0 +1,35 @@
+// Package metrics holds the Prometheus collectors. Labels stay low-cardinality:
+// route patterns rather than URLs, and never a user or show ID.
+package metrics
+
+import (
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+)
+
+// Metrics owns its registry instead of using the global one, so tests can build
+// several apps in one process.
+type Metrics struct {
+	Registry *prometheus.Registry
+
+	HTTPDuration *prometheus.HistogramVec
+}
+
+func New() *Metrics {
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	)
+	f := promauto.With(registry)
+
+	return &Metrics{
+		Registry: registry,
+		HTTPDuration: f.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "http_request_duration_seconds",
+			Help:    "HTTP request latency.",
+			Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
+		}, []string{"method", "route", "status"}),
+	}
+}
