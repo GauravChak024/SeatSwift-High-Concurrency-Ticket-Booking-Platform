@@ -6,7 +6,7 @@ This is a ground-up rewrite of my Node.js version. The HTTP contract stays the s
 
 ## Status
 
-Foundation: configuration, Postgres access, migrations, health probes, graceful shutdown.
+Done so far: Postgres access and migrations, Redis with a circuit breaker, accounts, one-time codes, revocable sessions and rate limits.
 
 ## Running it
 
@@ -26,7 +26,7 @@ curl localhost:3000/readyz
 make test
 ```
 
-Tests run against a real Postgres. Each one gets its own database, copied from a migrated template, so they run in parallel without sharing rows.
+Tests run against a real Postgres and Redis. Each one gets its own database, copied from a migrated template, so they run in parallel without sharing rows.
 
 ## Design
 

@@ -1,10 +1,12 @@
 # Everything here is a thin wrapper, so the commands also work without make.
 
 TEST_DATABASE_URL ?= postgres://postgres:password@localhost:5432/postgres
-export TEST_DATABASE_URL
+TEST_REDIS_ADDR ?= localhost:6379
+export TEST_DATABASE_URL TEST_REDIS_ADDR
 
 .PHONY: deps run migrate test cover lint
 
+# Postgres and Redis, in Docker
 deps:
 	docker compose up -d --wait
 

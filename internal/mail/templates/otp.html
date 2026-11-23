@@ -1,0 +1,7 @@
+{{template "head" "SeatSwift"}}
+<h2>Your verification code</h2>
+<p>You requested a verification code for {{.Purpose}}.</p>
+<div class="card code">{{.Code}}</div>
+<p><strong>This code expires in {{.Minutes}} minutes.</strong></p>
+<p>If you didn't request it, you can ignore this email.</p>
+{{template "foot"}}

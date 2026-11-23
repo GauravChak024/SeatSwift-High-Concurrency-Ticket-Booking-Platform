@@ -27,6 +27,7 @@ func newApp(t *testing.T, databaseURL string) *app.App {
 		t.Fatal(err)
 	}
 	cfg.DB = testkit.DBConfig(databaseURL)
+	cfg.Redis = testkit.RedisConfig(t)
 	cfg.HTTPAddr, cfg.AdminAddr = "127.0.0.1:0", "127.0.0.1:0"
 	a, err := app.New(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -50,6 +51,18 @@ func TestProbes(t *testing.T) {
 	defer up.Close()
 	if w := get(up, "/readyz"); w.Code != 200 || !strings.Contains(w.Body.String(), `"ready"`) {
 		t.Errorf("readyz with a database: %d %s", w.Code, w.Body)
+	}
+
+	// Without Redis it still sells, so it must stay in rotation.
+	cfg := testkit.Config(t)
+	cfg.Redis.Addr = "127.0.0.1:1"
+	degraded, err := app.New(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer degraded.Close()
+	if w := get(degraded, "/readyz"); w.Code != 200 || !strings.Contains(w.Body.String(), `"degraded"`) {
+		t.Errorf("readyz without redis: %d %s", w.Code, w.Body)
 	}
 
 	// Nothing listens on port 1.

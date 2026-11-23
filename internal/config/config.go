@@ -31,7 +31,16 @@ type Config struct {
 	// balancer notices before connections start being refused.
 	DrainDelay time.Duration
 
-	DB DB
+	// TrustedProxies is how many of our own proxies sit in front.
+	TrustedProxies int
+	AllowedOrigins []string
+	MetricsToken   string
+
+	DB        DB
+	Redis     Redis
+	Auth      Auth
+	Mail      Mail
+	RateLimit RateLimit
 }
 
 type DB struct {
@@ -42,6 +51,61 @@ type DB struct {
 	// MaxQueue caps how many callers may wait for a connection at once.
 	MaxQueue int
 }
+
+type Redis struct {
+	Addr     string
+	Password string
+	DB       int
+	PoolSize int
+	// Timeout covers one command, including waiting for a connection.
+	Timeout time.Duration
+	// Prefix goes in front of every key and channel.
+	Prefix string
+}
+
+type Auth struct {
+	JWTSecret       string
+	TokenTTL        time.Duration
+	BcryptCost      int
+	SessionCacheTTL time.Duration
+	OTP             OTP
+}
+
+type OTP struct {
+	TTL            time.Duration
+	MaxAttempts    int
+	Lockout        time.Duration
+	ResendCooldown time.Duration
+}
+
+const (
+	MailSMTP = "smtp"
+	MailLog  = "log"
+)
+
+type Mail struct {
+	Transport  string
+	Host       string
+	Port       int
+	User       string
+	Password   string
+	FromName   string
+	FromEmail  string
+	AllowTLS12 bool
+}
+
+type RateLimit struct {
+	Enabled    bool
+	API        int
+	APIWindow  time.Duration
+	Auth       int
+	AuthWindow time.Duration
+}
+
+const (
+	devJWTSecret    = "dev-only-secret-change-me-dev-only-secret"
+	minSecretLength = 32
+)
 
 func (c Config) IsProduction() bool { return c.Env == Production }
 
@@ -65,10 +129,53 @@ func Load(getenv func(string) string) (Config, error) {
 			QueryTimeout:   e.duration("DB_QUERY_TIMEOUT", 8*time.Second),
 			MaxQueue:       e.int("DB_MAX_QUEUE", 2000, 1),
 		},
+		TrustedProxies: e.int("TRUSTED_PROXIES", 0, 0),
+		AllowedOrigins: strings.Split(e.str("ALLOWED_ORIGINS", "http://localhost:8080"), ","),
+		MetricsToken:   e.str("METRICS_TOKEN", ""),
+		Redis: Redis{
+			Addr:     e.str("REDIS_ADDR", "localhost:6379"),
+			Password: e.str("REDIS_PASSWORD", ""),
+			DB:       e.int("REDIS_DB", 0, 0),
+			PoolSize: e.int("REDIS_POOL_SIZE", 100, 1),
+			Timeout:  e.duration("REDIS_TIMEOUT", 250*time.Millisecond),
+			Prefix:   e.str("REDIS_PREFIX", "ss:"),
+		},
+		Auth: Auth{
+			JWTSecret:       e.str("JWT_SECRET", devJWTSecret),
+			TokenTTL:        e.duration("JWT_TTL", 7*24*time.Hour),
+			BcryptCost:      e.int("BCRYPT_COST", 12, 4),
+			SessionCacheTTL: e.duration("SESSION_CACHE_TTL", 2*time.Second),
+			OTP: OTP{
+				TTL:            e.duration("OTP_TTL", 10*time.Minute),
+				MaxAttempts:    e.int("OTP_MAX_ATTEMPTS", 3, 1),
+				Lockout:        e.duration("OTP_LOCKOUT", 15*time.Minute),
+				ResendCooldown: e.duration("OTP_RESEND_COOLDOWN", time.Minute),
+			},
+		},
+		Mail: Mail{
+			Transport:  e.oneOf("MAIL_TRANSPORT", MailLog, MailSMTP, MailLog),
+			Host:       e.str("SMTP_HOST", "smtp.gmail.com"),
+			Port:       e.int("SMTP_PORT", 587, 1),
+			User:       e.str("SMTP_USER", ""),
+			Password:   e.str("SMTP_PASSWORD", ""),
+			FromName:   e.str("SMTP_FROM_NAME", "SeatSwift"),
+			FromEmail:  e.str("SMTP_FROM_EMAIL", "noreply@seatswift.com"),
+			AllowTLS12: e.bool("SMTP_ALLOW_TLS12", false),
+		},
+		RateLimit: RateLimit{
+			Enabled:    e.bool("RATE_LIMIT_ENABLED", true),
+			API:        e.int("RATE_LIMIT_API", 300, 1),
+			APIWindow:  e.duration("RATE_LIMIT_API_WINDOW", time.Minute),
+			Auth:       e.int("RATE_LIMIT_AUTH", 10, 1),
+			AuthWindow: e.duration("RATE_LIMIT_AUTH_WINDOW", time.Minute),
+		},
 	}
 
 	if c.IsProduction() {
 		e.require("DATABASE_URL")
+		if len(e.get("JWT_SECRET")) < minSecretLength {
+			e.fail("JWT_SECRET", fmt.Sprintf("must be set in production, with at least %d characters", minSecretLength))
+		}
 	}
 
 	if len(e.errs) > 0 {
@@ -123,6 +230,19 @@ func (e *env) int(key string, fallback, minimum int) int {
 		return fallback
 	}
 	return n
+}
+
+func (e *env) bool(key string, fallback bool) bool {
+	switch e.str(key, "") {
+	case "":
+		return fallback
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	e.fail(key, "must be true or false")
+	return fallback
 }
 
 func (e *env) duration(key string, fallback time.Duration) time.Duration {

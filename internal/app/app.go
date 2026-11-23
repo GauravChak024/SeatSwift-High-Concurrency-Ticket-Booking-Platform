@@ -14,36 +14,77 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"seatswift/internal/auth"
 	"seatswift/internal/config"
 	"seatswift/internal/httpapi"
+	"seatswift/internal/mail"
 	"seatswift/internal/metrics"
 	"seatswift/internal/postgres"
+	"seatswift/internal/ratelimit"
+	"seatswift/internal/redisx"
 )
 
 type App struct {
 	cfg     config.Config
 	log     *slog.Logger
 	db      *postgres.DB
+	redis   *redisx.Client
+	mailer  mail.Sender
+	auth    *auth.Service
 	api     *httpapi.Server
 	handler http.Handler
 }
 
-func New(cfg config.Config, log *slog.Logger) (*App, error) {
+// Option swaps out an external service. Tests use these, and only these: the
+// rest of the app under test is the real thing.
+type Option func(*App)
+
+func WithMailer(m mail.Sender) Option { return func(a *App) { a.mailer = m } }
+
+func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 	db, err := postgres.Open(cfg.DB)
 	if err != nil {
 		return nil, err
 	}
 
-	api := httpapi.New(httpapi.Deps{Config: cfg, Log: log, Metrics: metrics.New(), DB: db})
-	return &App{cfg: cfg, log: log, db: db, api: api, handler: api.Handler()}, nil
+	a := &App{cfg: cfg, log: log, db: db, redis: redisx.New(cfg.Redis, log), mailer: mail.NewSender(cfg.Mail, log)}
+	for _, option := range options {
+		option(a)
+	}
+
+	a.auth = auth.NewService(a.db, a.redis, cfg.Auth)
+	deps := httpapi.Deps{
+		Config: cfg, Log: log, Metrics: metrics.New(), DB: a.db, Redis: a.redis, Mailer: a.mailer,
+		Auth: a.auth, OTPs: auth.NewOTPs(a.redis, cfg.Auth.OTP, cfg.Auth.JWTSecret),
+	}
+	if limits := cfg.RateLimit; limits.Enabled {
+		deps.APILimit = ratelimit.New(a.redis, "api", limits.API, limits.APIWindow)
+		deps.AuthLimit = ratelimit.New(a.redis, "auth", limits.Auth, limits.AuthWindow)
+	}
+	a.api = httpapi.New(deps)
+	a.handler = a.api.Handler()
+	return a, nil
 }
 
 func (a *App) Handler() http.Handler { return a.handler }
 
-func (a *App) Close() { a.db.Close() }
+func (a *App) Auth() *auth.Service { return a.auth }
+
+// Listen runs the subscriptions that keep this instance in step with the
+// others, until ctx ends.
+func (a *App) Listen(ctx context.Context) {
+	a.auth.ListenForRevocations(ctx)
+}
+
+// Close waits for background work, then lets go of the connections it needs.
+func (a *App) Close() {
+	a.api.Wait()
+	a.db.Close()
+	a.redis.Close()
+}
 
 // Serve runs until ctx is cancelled or something fails, then shuts down in
-// order: stop being ready, finish requests in flight, close the pool.
+// order: stop being ready, finish requests in flight, close connections.
 func (a *App) Serve(ctx context.Context) error {
 	listener, err := net.Listen("tcp", a.cfg.HTTPAddr)
 	if err != nil {
@@ -64,6 +105,10 @@ func (a *App) Serve(ctx context.Context) error {
 	group.Go(func() error {
 		a.log.Info("api listening", "addr", listener.Addr().String(), "env", a.cfg.Env)
 		return ignoreClosed(public.Serve(listener))
+	})
+	group.Go(func() error {
+		a.Listen(groupCtx)
+		return nil
 	})
 	group.Go(func() error {
 		// Profiling is a convenience. Losing its port must not stop the API.

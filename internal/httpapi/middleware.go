@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"net/http"
@@ -96,15 +95,6 @@ func (s *Server) logRequest(r *http.Request, route string, status int, elapsed t
 	}
 	log(r.Context(), "request", "method", r.Method, "path", r.URL.Path, "route", route,
 		"status", status, "ms", float64(elapsed.Microseconds())/1000)
-}
-
-// deadline bounds the whole request, whatever it ends up waiting for.
-func (s *Server) deadline(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), s.cfg.RequestTimeout)
-		defer cancel()
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
 }
 
 func securityHeaders(next http.Handler) http.Handler {
