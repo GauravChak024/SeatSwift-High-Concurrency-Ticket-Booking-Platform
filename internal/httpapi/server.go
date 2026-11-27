@@ -15,10 +15,12 @@ import (
 
 	"seatswift/internal/apperr"
 	"seatswift/internal/auth"
+	"seatswift/internal/catalog"
 	"seatswift/internal/config"
 	"seatswift/internal/mail"
 	"seatswift/internal/metrics"
 	"seatswift/internal/ratelimit"
+	"seatswift/internal/seatmap"
 )
 
 // Pinger is a dependency whose health the readiness probe reports.
@@ -33,6 +35,8 @@ type Deps struct {
 	Mailer  mail.Sender
 	Auth    *auth.Service
 	OTPs    *auth.OTPs
+	Catalog *catalog.Service
+	Seats   *seatmap.Store
 
 	// Nil limiters turn rate limiting off.
 	APILimit  *ratelimit.Limiter
@@ -48,6 +52,8 @@ type Server struct {
 	mailer    mail.Sender
 	auth      *auth.Service
 	otps      *auth.OTPs
+	catalog   *catalog.Service
+	seats     *seatmap.Store
 	apiLimit  *ratelimit.Limiter
 	authLimit *ratelimit.Limiter
 
@@ -58,7 +64,8 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, log: d.Log, metrics: d.Metrics, db: d.DB, redis: d.Redis,
-		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, apiLimit: d.APILimit, authLimit: d.AuthLimit,
+		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, catalog: d.Catalog, seats: d.Seats,
+		apiLimit: d.APILimit, authLimit: d.AuthLimit,
 	}
 	s.background.SetLimit(64)
 	return s
@@ -104,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle(pattern, s.handle(s.limitRequests(s.withDeadline(h))))
 	}
 	s.authRoutes(route)
+	s.catalogRoutes(route)
 
 	mux.Handle("GET /healthz", s.handle(s.healthz))
 	mux.Handle("GET /readyz", s.handle(s.readyz))

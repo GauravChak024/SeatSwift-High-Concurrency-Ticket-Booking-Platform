@@ -14,6 +14,7 @@ type Metrics struct {
 	Registry *prometheus.Registry
 
 	HTTPDuration *prometheus.HistogramVec
+	SeatMapReads *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -31,5 +32,9 @@ func New() *Metrics {
 			Help:    "HTTP request latency.",
 			Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
 		}, []string{"method", "route", "status"}),
+		SeatMapReads: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "seat_map_reads_total",
+			Help: "Seat map reads by where the answer came from.",
+		}, []string{"source"}),
 	}
 }

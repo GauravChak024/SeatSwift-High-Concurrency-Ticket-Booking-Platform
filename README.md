@@ -6,7 +6,7 @@ This is a ground-up rewrite of my Node.js version. The HTTP contract stays the s
 
 ## Status
 
-Done so far: Postgres access and migrations, Redis with a circuit breaker, accounts, one-time codes, revocable sessions and rate limits.
+Done so far: Postgres access and migrations, Redis with a circuit breaker, accounts, one-time codes, revocable sessions, rate limits, the movie catalogue and schedule, and cached seat maps.
 
 ## Running it
 
@@ -16,8 +16,9 @@ You need Go 1.26 and Docker.
 docker compose up -d --wait
 cp .env.example .env
 go run ./cmd/seatswift migrate
+go run ./cmd/seatswift seed
 go run ./cmd/seatswift api
-curl localhost:3000/readyz
+curl localhost:3000/api/movies
 ```
 
 ## Testing

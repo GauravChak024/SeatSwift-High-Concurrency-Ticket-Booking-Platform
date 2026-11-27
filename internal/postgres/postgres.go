@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -166,7 +167,21 @@ func (db *DB) Run(ctx context.Context, fn func(context.Context, Querier) error) 
 // Once a connection is in hand the transaction is detached from the caller. A
 // browser that disconnects mid-booking then can't abort a commit halfway, and
 // the deadline still bounds the work.
-func (db *DB) InTx(ctx context.Context, fn func(context.Context, pgx.Tx) error) (err error) {
+func (db *DB) InTx(ctx context.Context, fn func(context.Context, pgx.Tx) error) error {
+	return db.inTx(ctx, db.queryTimeout, fn)
+}
+
+// InLongTx is InTx for maintenance that legitimately outlasts a request.
+func (db *DB) InLongTx(ctx context.Context, limit time.Duration, fn func(context.Context, pgx.Tx) error) error {
+	return db.inTx(ctx, limit, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true)", strconv.FormatInt(limit.Milliseconds(), 10)); err != nil {
+			return err
+		}
+		return fn(ctx, tx)
+	})
+}
+
+func (db *DB) inTx(ctx context.Context, limit time.Duration, fn func(context.Context, pgx.Tx) error) (err error) {
 	conn, release, err := db.acquire(ctx)
 	if err != nil {
 		return err
@@ -174,7 +189,7 @@ func (db *DB) InTx(ctx context.Context, fn func(context.Context, pgx.Tx) error) 
 	defer release()
 
 	parent := context.WithoutCancel(ctx)
-	workCtx, cancel := context.WithTimeout(parent, db.queryTimeout)
+	workCtx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 
 	tx, err := conn.Begin(workCtx)

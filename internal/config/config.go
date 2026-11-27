@@ -41,6 +41,7 @@ type Config struct {
 	Auth      Auth
 	Mail      Mail
 	RateLimit RateLimit
+	Catalog   Catalog
 }
 
 type DB struct {
@@ -100,6 +101,12 @@ type RateLimit struct {
 	APIWindow  time.Duration
 	Auth       int
 	AuthWindow time.Duration
+}
+
+type Catalog struct {
+	TMDBKey      string
+	TMDBBaseURL  string
+	RefreshEvery time.Duration
 }
 
 const (
@@ -168,6 +175,11 @@ func Load(getenv func(string) string) (Config, error) {
 			APIWindow:  e.duration("RATE_LIMIT_API_WINDOW", time.Minute),
 			Auth:       e.int("RATE_LIMIT_AUTH", 10, 1),
 			AuthWindow: e.duration("RATE_LIMIT_AUTH_WINDOW", time.Minute),
+		},
+		Catalog: Catalog{
+			TMDBKey:      e.str("TMDB_API_KEY", ""),
+			TMDBBaseURL:  e.str("TMDB_BASE_URL", "https://api.themoviedb.org/3"),
+			RefreshEvery: e.duration("MOVIE_REFRESH_EVERY", 14*24*time.Hour),
 		},
 	}
 

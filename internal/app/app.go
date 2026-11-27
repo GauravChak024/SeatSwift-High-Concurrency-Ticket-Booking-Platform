@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"seatswift/internal/auth"
+	"seatswift/internal/catalog"
 	"seatswift/internal/config"
 	"seatswift/internal/httpapi"
 	"seatswift/internal/mail"
@@ -22,6 +23,7 @@ import (
 	"seatswift/internal/postgres"
 	"seatswift/internal/ratelimit"
 	"seatswift/internal/redisx"
+	"seatswift/internal/seatmap"
 )
 
 type App struct {
@@ -31,6 +33,8 @@ type App struct {
 	redis   *redisx.Client
 	mailer  mail.Sender
 	auth    *auth.Service
+	catalog *catalog.Service
+	seats   *seatmap.Store
 	api     *httpapi.Server
 	handler http.Handler
 }
@@ -52,10 +56,14 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 		option(a)
 	}
 
+	m := metrics.New()
 	a.auth = auth.NewService(a.db, a.redis, cfg.Auth)
+	a.catalog = catalog.NewService(a.db, a.redis, cfg.Catalog, log)
+	a.seats = seatmap.NewStore(a.db, a.redis, m)
 	deps := httpapi.Deps{
-		Config: cfg, Log: log, Metrics: metrics.New(), DB: a.db, Redis: a.redis, Mailer: a.mailer,
+		Config: cfg, Log: log, Metrics: m, DB: a.db, Redis: a.redis, Mailer: a.mailer,
 		Auth: a.auth, OTPs: auth.NewOTPs(a.redis, cfg.Auth.OTP, cfg.Auth.JWTSecret),
+		Catalog: a.catalog, Seats: a.seats,
 	}
 	if limits := cfg.RateLimit; limits.Enabled {
 		deps.APILimit = ratelimit.New(a.redis, "api", limits.API, limits.APIWindow)
@@ -69,6 +77,10 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 func (a *App) Handler() http.Handler { return a.handler }
 
 func (a *App) Auth() *auth.Service { return a.auth }
+
+func (a *App) Catalog() *catalog.Service { return a.catalog }
+
+func (a *App) SeatMaps() *seatmap.Store { return a.seats }
 
 // Listen runs the subscriptions that keep this instance in step with the
 // others, until ctx ends.

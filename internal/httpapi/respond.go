@@ -75,6 +75,13 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	_ = writeJSON(w, failure.Status, response)
 }
 
+// isExpected reports whether err is already fit to show a client, or is an
+// outage that writeError knows how to describe.
+func isExpected(err error) bool {
+	_, ok := errors.AsType[*apperr.Error](err)
+	return ok || postgres.IsTransient(err)
+}
+
 // decode reads a JSON body into T. Unknown fields are ignored, so a client that
 // sends more than this version reads isn't turned away.
 func decode[T any](w http.ResponseWriter, r *http.Request) (T, error) {

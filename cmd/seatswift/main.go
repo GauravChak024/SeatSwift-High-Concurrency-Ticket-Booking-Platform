@@ -2,6 +2,7 @@
 //
 //	seatswift api          serve HTTP
 //	seatswift migrate      apply database migrations
+//	seatswift seed         add a demo line-up and demo users
 //	seatswift healthcheck  probe a running API, for container health checks
 package main
 
@@ -61,6 +62,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		}
 		log.Info("database is up to date", "applied", applied)
 		return nil
+
+	case "seed":
+		a, err := app.New(cfg, log)
+		if err != nil {
+			return err
+		}
+		defer a.Close()
+		return a.Seed(ctx)
 
 	case "healthcheck":
 		return healthcheck(ctx, cfg.HTTPAddr)
