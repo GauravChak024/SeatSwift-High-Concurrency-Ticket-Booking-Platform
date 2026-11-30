@@ -15,6 +15,10 @@ type Metrics struct {
 
 	HTTPDuration *prometheus.HistogramVec
 	SeatMapReads *prometheus.CounterVec
+
+	Reservations  *prometheus.CounterVec
+	SeatHolds     *prometheus.CounterVec
+	SeatsReleased prometheus.Counter
 }
 
 func New() *Metrics {
@@ -36,5 +40,17 @@ func New() *Metrics {
 			Name: "seat_map_reads_total",
 			Help: "Seat map reads by where the answer came from.",
 		}, []string{"source"}),
+		Reservations: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "reservation_attempts_total",
+			Help: "Reservation attempts by outcome.",
+		}, []string{"outcome"}),
+		SeatHolds: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "seat_holds_total",
+			Help: "Results from the Redis seat hold layer.",
+		}, []string{"result"}),
+		SeatsReleased: f.NewCounter(prometheus.CounterOpts{
+			Name: "seats_released_total",
+			Help: "Seats released because a checkout ran out of time.",
+		}),
 	}
 }

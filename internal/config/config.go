@@ -42,6 +42,7 @@ type Config struct {
 	Mail      Mail
 	RateLimit RateLimit
 	Catalog   Catalog
+	Booking   Booking
 }
 
 type DB struct {
@@ -107,6 +108,21 @@ type Catalog struct {
 	TMDBKey      string
 	TMDBBaseURL  string
 	RefreshEvery time.Duration
+}
+
+type Booking struct {
+	HoldTTL            time.Duration
+	MaxSeatsPerBooking int
+	MaxSeatsPerShow    int
+	// WindowDays is how many days ahead can be booked. 0 means only today.
+	WindowDays int
+	// FastPath off makes Postgres decide everything. It exists to measure what
+	// the Redis layer is worth.
+	FastPath bool
+	// StaleAfter is the age at which a hold in someone's way gets checked. It has
+	// to outlast the slowest reservation: a transaction that starts just before
+	// the request deadline and then uses its whole query deadline.
+	StaleAfter time.Duration
 }
 
 const (
@@ -181,8 +197,22 @@ func Load(getenv func(string) string) (Config, error) {
 			TMDBBaseURL:  e.str("TMDB_BASE_URL", "https://api.themoviedb.org/3"),
 			RefreshEvery: e.duration("MOVIE_REFRESH_EVERY", 14*24*time.Hour),
 		},
+		Booking: Booking{
+			HoldTTL:            e.duration("HOLD_TTL", 10*time.Minute),
+			MaxSeatsPerBooking: e.int("MAX_SEATS_PER_BOOKING", 10, 1),
+			MaxSeatsPerShow:    e.int("MAX_SEATS_PER_SHOW", 75, 1),
+			WindowDays:         e.int("BOOKING_WINDOW_DAYS", 0, 0),
+			FastPath:           e.bool("SEAT_HOLD_FAST_PATH", true),
+			StaleAfter:         e.duration("SEAT_HOLD_STALE_AFTER", 20*time.Second),
+		},
 	}
 
+	if c.Booking.StaleAfter <= c.RequestTimeout+c.DB.QueryTimeout {
+		e.fail("SEAT_HOLD_STALE_AFTER", "must be longer than REQUEST_TIMEOUT plus DB_QUERY_TIMEOUT")
+	}
+	if c.Booking.HoldTTL <= c.Booking.StaleAfter {
+		e.fail("HOLD_TTL", "must be longer than SEAT_HOLD_STALE_AFTER")
+	}
 	if c.IsProduction() {
 		e.require("DATABASE_URL")
 		if len(e.get("JWT_SECRET")) < minSecretLength {

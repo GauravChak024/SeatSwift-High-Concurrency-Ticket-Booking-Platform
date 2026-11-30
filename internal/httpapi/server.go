@@ -15,6 +15,7 @@ import (
 
 	"seatswift/internal/apperr"
 	"seatswift/internal/auth"
+	"seatswift/internal/booking"
 	"seatswift/internal/catalog"
 	"seatswift/internal/config"
 	"seatswift/internal/mail"
@@ -27,16 +28,17 @@ import (
 type Pinger interface{ Ping(context.Context) error }
 
 type Deps struct {
-	Config  config.Config
-	Log     *slog.Logger
-	Metrics *metrics.Metrics
-	DB      Pinger
-	Redis   Pinger
-	Mailer  mail.Sender
-	Auth    *auth.Service
-	OTPs    *auth.OTPs
-	Catalog *catalog.Service
-	Seats   *seatmap.Store
+	Config   config.Config
+	Log      *slog.Logger
+	Metrics  *metrics.Metrics
+	DB       Pinger
+	Redis    Pinger
+	Mailer   mail.Sender
+	Auth     *auth.Service
+	OTPs     *auth.OTPs
+	Catalog  *catalog.Service
+	Seats    *seatmap.Store
+	Bookings *booking.Engine
 
 	// Nil limiters turn rate limiting off.
 	APILimit  *ratelimit.Limiter
@@ -54,6 +56,7 @@ type Server struct {
 	otps      *auth.OTPs
 	catalog   *catalog.Service
 	seats     *seatmap.Store
+	bookings  *booking.Engine
 	apiLimit  *ratelimit.Limiter
 	authLimit *ratelimit.Limiter
 
@@ -64,7 +67,7 @@ type Server struct {
 func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, log: d.Log, metrics: d.Metrics, db: d.DB, redis: d.Redis,
-		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, catalog: d.Catalog, seats: d.Seats,
+		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, catalog: d.Catalog, seats: d.Seats, bookings: d.Bookings,
 		apiLimit: d.APILimit, authLimit: d.AuthLimit,
 	}
 	s.background.SetLimit(64)
@@ -112,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	s.authRoutes(route)
 	s.catalogRoutes(route)
+	s.bookingRoutes(route)
 
 	mux.Handle("GET /healthz", s.handle(s.healthz))
 	mux.Handle("GET /readyz", s.handle(s.readyz))

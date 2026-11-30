@@ -75,3 +75,69 @@ func (a *App) LockTable(table string) (unlock func()) {
 	a.T.Cleanup(unlock)
 	return unlock
 }
+
+// Reserve sends a reservation. Extra arguments are header pairs.
+func (a *App) Reserve(u User, show Show, seats []int, headers ...string) Response {
+	a.T.Helper()
+	return a.Post("/api/bookings/reserve", u.Token, Map{"showId": show.ID, "seatIds": seats}, headers...)
+}
+
+// ReservationID reads the ID out of a successful Reserve.
+func (r Response) ReservationID() int {
+	r.t.Helper()
+	return int(r.Want(200).JSON()["reservationId"].(float64))
+}
+
+// ExpireHold moves a reservation's deadline into the past.
+func (a *App) ExpireHold(reservationID int) {
+	a.T.Helper()
+	a.Exec("UPDATE reservations SET hold_expires_at = now() - interval '1 minute' WHERE id = $1", reservationID)
+	a.Exec("UPDATE seat_instances SET hold_until = now() - interval '1 minute' WHERE reservation_id = $1", reservationID)
+}
+
+func (a *App) SeatStatus(seat int) (status string) {
+	a.T.Helper()
+	a.One("SELECT status FROM seat_instances WHERE id = $1", []any{seat}, &status)
+	return status
+}
+
+func (a *App) ReservationStatus(id int) (status string) {
+	a.T.Helper()
+	a.One("SELECT status FROM reservations WHERE id = $1", []any{id}, &status)
+	return status
+}
+
+// audits count states that must never exist, however a run went.
+var audits = map[string]string{
+	"seats sold twice": `
+		SELECT count(*) FROM (
+			SELECT 1 FROM reservation_seats rs JOIN reservations r ON r.id = rs.reservation_id
+			WHERE r.status IN ('pending', 'confirmed', 'checked_in')
+			GROUP BY rs.seat_instance_id HAVING count(*) > 1) x`,
+	"seats that disagree with their reservation": `
+		SELECT count(*) FROM seat_instances si LEFT JOIN reservations r ON r.id = si.reservation_id
+		WHERE (si.status IN ('booked', 'checked_in') AND r.status NOT IN ('confirmed', 'checked_in'))
+		   OR (si.status = 'held' AND r.status <> 'pending')`,
+	"active reservations missing a seat": `
+		SELECT count(*) FROM reservations r
+		JOIN reservation_seats rs ON rs.reservation_id = r.id
+		JOIN seat_instances si ON si.id = rs.seat_instance_id
+		WHERE r.status IN ('pending', 'confirmed', 'checked_in') AND si.reservation_id IS DISTINCT FROM r.id`,
+	"users with two pending reservations": `
+		SELECT count(*) FROM (
+			SELECT 1 FROM reservations WHERE status = 'pending' GROUP BY user_id HAVING count(*) > 1) x`,
+	"transactions left open": `
+		SELECT count(*) FROM pg_stat_activity
+		WHERE datname = current_database() AND state LIKE 'idle in transaction%'`,
+	"deadlocks": "SELECT deadlocks::int FROM pg_stat_database WHERE datname = current_database()",
+}
+
+// Audit fails the test if the database holds anything inconsistent.
+func (a *App) Audit() {
+	a.T.Helper()
+	for what, sql := range audits {
+		if n := a.Count(sql); n != 0 {
+			a.T.Errorf("audit: %d %s", n, what)
+		}
+	}
+}
