@@ -21,6 +21,7 @@ import (
 	"seatswift/internal/httpapi"
 	"seatswift/internal/mail"
 	"seatswift/internal/metrics"
+	"seatswift/internal/payment"
 	"seatswift/internal/postgres"
 	"seatswift/internal/ratelimit"
 	"seatswift/internal/redisx"
@@ -37,6 +38,7 @@ type App struct {
 	catalog  *catalog.Service
 	seats    *seatmap.Store
 	bookings *booking.Engine
+	payments *payment.Service
 	api      *httpapi.Server
 	handler  http.Handler
 }
@@ -63,10 +65,11 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 	a.catalog = catalog.NewService(a.db, a.redis, cfg.Catalog, log)
 	a.seats = seatmap.NewStore(a.db, a.redis, m)
 	a.bookings = booking.NewEngine(a.db, a.redis, a.seats, m, cfg.Booking, log)
+	a.payments = payment.NewService(a.db, a.bookings, payment.NewGateway(cfg.Payment, log), m, cfg.Payment, log)
 	deps := httpapi.Deps{
 		Config: cfg, Log: log, Metrics: m, DB: a.db, Redis: a.redis, Mailer: a.mailer,
 		Auth: a.auth, OTPs: auth.NewOTPs(a.redis, cfg.Auth.OTP, cfg.Auth.JWTSecret),
-		Catalog: a.catalog, Seats: a.seats, Bookings: a.bookings,
+		Catalog: a.catalog, Seats: a.seats, Bookings: a.bookings, Payments: a.payments,
 	}
 	if limits := cfg.RateLimit; limits.Enabled {
 		deps.APILimit = ratelimit.New(a.redis, "api", limits.API, limits.APIWindow)

@@ -126,6 +126,15 @@ var audits = map[string]string{
 	"users with two pending reservations": `
 		SELECT count(*) FROM (
 			SELECT 1 FROM reservations WHERE status = 'pending' GROUP BY user_id HAVING count(*) > 1) x`,
+	"confirmed bookings nobody paid for": `
+		SELECT count(*) FROM reservations r WHERE r.status IN ('confirmed', 'checked_in')
+		AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.reservation_id = r.id AND p.status = 'captured')`,
+	"payments of the wrong amount": `
+		SELECT count(*) FROM payments p JOIN reservations r ON r.id = p.reservation_id
+		WHERE p.status = 'captured' AND p.amount_paise <> r.total_amount`,
+	"refunds owed with no job to pay them": `
+		SELECT count(*) FROM payments p WHERE p.status = 'refund_pending'
+		AND NOT EXISTS (SELECT 1 FROM outbox_jobs j WHERE j.dedupe_key = 'refund:' || p.provider_payment_id)`,
 	"transactions left open": `
 		SELECT count(*) FROM pg_stat_activity
 		WHERE datname = current_database() AND state LIKE 'idle in transaction%'`,
@@ -139,5 +148,19 @@ func (a *App) Audit() {
 		if n := a.Count(sql); n != 0 {
 			a.T.Errorf("audit: %d %s", n, what)
 		}
+	}
+}
+
+// ForgetRedis deletes this app's keys, as if Redis had lost its data. Tests share
+// the server, so FlushDB would pull the rug from under whatever else is running.
+func (a *App) ForgetRedis() {
+	a.T.Helper()
+	ctx := context.Background()
+	keys, err := a.Redis.Keys(ctx, a.Cfg.Redis.Prefix+"*").Result()
+	if err == nil && len(keys) > 0 {
+		err = a.Redis.Del(ctx, keys...).Err()
+	}
+	if err != nil {
+		a.T.Fatal(err)
 	}
 }

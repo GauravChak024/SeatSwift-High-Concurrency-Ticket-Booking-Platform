@@ -20,6 +20,7 @@ import (
 	"seatswift/internal/config"
 	"seatswift/internal/mail"
 	"seatswift/internal/metrics"
+	"seatswift/internal/payment"
 	"seatswift/internal/ratelimit"
 	"seatswift/internal/seatmap"
 )
@@ -39,6 +40,7 @@ type Deps struct {
 	Catalog  *catalog.Service
 	Seats    *seatmap.Store
 	Bookings *booking.Engine
+	Payments *payment.Service
 
 	// Nil limiters turn rate limiting off.
 	APILimit  *ratelimit.Limiter
@@ -57,6 +59,7 @@ type Server struct {
 	catalog   *catalog.Service
 	seats     *seatmap.Store
 	bookings  *booking.Engine
+	payments  *payment.Service
 	apiLimit  *ratelimit.Limiter
 	authLimit *ratelimit.Limiter
 
@@ -68,6 +71,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, log: d.Log, metrics: d.Metrics, db: d.DB, redis: d.Redis,
 		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, catalog: d.Catalog, seats: d.Seats, bookings: d.Bookings,
+		payments: d.Payments,
 		apiLimit: d.APILimit, authLimit: d.AuthLimit,
 	}
 	s.background.SetLimit(64)
@@ -116,6 +120,8 @@ func (s *Server) Handler() http.Handler {
 	s.authRoutes(route)
 	s.catalogRoutes(route)
 	s.bookingRoutes(route)
+	s.paymentRoutes(route)
+	mux.Handle("POST /api/payments/webhook", s.handle(s.withDeadline(s.webhook)))
 
 	mux.Handle("GET /healthz", s.handle(s.healthz))
 	mux.Handle("GET /readyz", s.handle(s.readyz))

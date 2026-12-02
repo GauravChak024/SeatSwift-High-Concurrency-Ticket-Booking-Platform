@@ -161,9 +161,7 @@ func TestSeatLimitPerShow(t *testing.T) {
 	a := testkit.New(t, func(c *config.Config) { c.Booking.MaxSeatsPerShow = 3 })
 	show, user := a.Show(soon), a.User()
 
-	id := a.Reserve(user, show, show.Seats[:2]).ReservationID()
-	a.Exec("UPDATE seat_instances SET status = 'booked', hold_until = NULL WHERE reservation_id = $1", id)
-	a.Exec("UPDATE reservations SET status = 'confirmed' WHERE id = $1", id)
+	a.Book(user, show, show.Seats[:2])
 	a.Reserve(user, show, show.Seats[10:12]).Want(400, "SEAT_LIMIT_EXCEEDED")
 	a.Reserve(user, show, show.Seats[10:11]).Want(200)
 }

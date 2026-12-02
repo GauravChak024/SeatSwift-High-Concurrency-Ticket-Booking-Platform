@@ -43,6 +43,7 @@ type Config struct {
 	RateLimit RateLimit
 	Catalog   Catalog
 	Booking   Booking
+	Payment   Payment
 }
 
 type DB struct {
@@ -123,6 +124,22 @@ type Booking struct {
 	// to outlast the slowest reservation: a transaction that starts just before
 	// the request deadline and then uses its whole query deadline.
 	StaleAfter time.Duration
+	// RemindBefore is how long before the show the reminder email goes out.
+	RemindBefore time.Duration
+	// Currency is what a payment has to be in to be accepted.
+	Currency string
+}
+
+type Payment struct {
+	StripeSecretKey      string
+	StripePublishableKey string
+	WebhookSecret        string
+	Currency             string
+	// Timeout covers one call including its retries.
+	Timeout time.Duration
+	Retries int
+	// StripeBaseURL points somewhere else in tests.
+	StripeBaseURL string
 }
 
 const (
@@ -204,6 +221,17 @@ func Load(getenv func(string) string) (Config, error) {
 			WindowDays:         e.int("BOOKING_WINDOW_DAYS", 0, 0),
 			FastPath:           e.bool("SEAT_HOLD_FAST_PATH", true),
 			StaleAfter:         e.duration("SEAT_HOLD_STALE_AFTER", 20*time.Second),
+			RemindBefore:       e.duration("REMIND_BEFORE", 30*time.Minute),
+			Currency:           strings.ToLower(e.str("PAYMENT_CURRENCY", "inr")),
+		},
+		Payment: Payment{
+			StripeSecretKey:      e.str("STRIPE_SECRET_KEY", ""),
+			StripePublishableKey: e.str("STRIPE_PUBLISHABLE_KEY", ""),
+			WebhookSecret:        e.str("STRIPE_WEBHOOK_SECRET", ""),
+			Currency:             strings.ToLower(e.str("PAYMENT_CURRENCY", "inr")),
+			Timeout:              e.duration("STRIPE_TIMEOUT", 8*time.Second),
+			Retries:              e.int("STRIPE_RETRIES", 2, 0),
+			StripeBaseURL:        e.str("STRIPE_BASE_URL", ""),
 		},
 	}
 
@@ -215,6 +243,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.IsProduction() {
 		e.require("DATABASE_URL")
+		e.require("STRIPE_SECRET_KEY")
+		e.require("STRIPE_PUBLISHABLE_KEY")
+		e.require("STRIPE_WEBHOOK_SECRET")
 		if len(e.get("JWT_SECRET")) < minSecretLength {
 			e.fail("JWT_SECRET", fmt.Sprintf("must be set in production, with at least %d characters", minSecretLength))
 		}

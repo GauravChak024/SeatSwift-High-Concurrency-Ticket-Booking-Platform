@@ -55,6 +55,10 @@ func Config(t testing.TB) config.Config {
 	cfg.Auth.BcryptCost = 4
 	// "In two hours" is tomorrow when the tests run late in the evening.
 	cfg.Booking.WindowDays = 1
+	cfg.Payment.StripeSecretKey = "sk_test_fake"
+	cfg.Payment.StripePublishableKey = "pk_test_fake"
+	cfg.Payment.WebhookSecret = "whsec_test"
+	cfg.Payment.Retries = 0
 	return cfg
 }
 
@@ -66,16 +70,22 @@ type App struct {
 	DB    *postgres.DB
 	Redis *redis.Client
 	Mail  *mail.Outbox
+	// Stripe is nil if the test brought its own configuration.
+	Stripe *Stripe
 }
 
 // New starts an app. Functions in tweak adjust the configuration first.
 func New(t testing.TB, tweak ...func(*config.Config)) *App {
 	t.Helper()
 	cfg := Config(t)
+	stripe := NewStripe(t)
+	cfg.Payment.StripeBaseURL = stripe.URL
 	for _, f := range tweak {
 		f(&cfg)
 	}
-	return Start(t, cfg)
+	a := Start(t, cfg)
+	a.Stripe = stripe
+	return a
 }
 
 // Start runs an app on cfg. Two apps on one cfg behave like two instances

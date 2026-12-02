@@ -1,6 +1,9 @@
 package main
 
-const booking = "./internal/booking"
+const (
+	booking  = "./internal/booking"
+	payments = "./internal/payment"
+)
 
 var removals = []removal{
 	{
@@ -93,5 +96,30 @@ var removals = []removal{
 		name: "breaker: late results are ignored",
 		file: "internal/breaker/breaker.go", old: "	if generation != b.generation {\n		return\n	}\n", new: "	_ = generation\n",
 		pkg: "./internal/breaker", run: "TestLateResults",
+	},
+	{
+		name: "payment: webhooks must be signed",
+		file: "internal/payment/payment.go", old: "	if err != nil {\n		s.metrics.Webhooks.WithLabelValues(\"rejected\")", new: "	if err != nil && json.Unmarshal(body, &event) != nil {\n		s.metrics.Webhooks.WithLabelValues(\"rejected\")",
+		pkg: payments, run: "TestWebhookAuthenticity",
+	},
+	{
+		name: "payment: the amount has to match",
+		file: "internal/booking/confirm.go", old: "p.Amount == total && ", new: "",
+		pkg: payments, run: "TestMoney",
+	},
+	{
+		name: "payment: the reservation is locked while settling",
+		file: "internal/booking/confirm.go", old: "WHERE r.id = $1 FOR UPDATE OF r`", new: "WHERE r.id = $1`",
+		pkg: payments, run: "TestEverySettlement|TestPaymentRaces|TestRandom",
+	},
+	{
+		name: "payment: an intent opened too late is closed",
+		file: "internal/booking/confirm.go", old: "WHERE id = $1 AND status = 'pending'`, reservationID, intentID)", new: "WHERE id = $1`, reservationID, intentID)",
+		pkg: payments, run: "TestAbandoned",
+	},
+	{
+		name: "payment: the browser is not believed",
+		file: "internal/payment/payment.go", old: "	if intent.Status != succeeded {", new: "	if intent.Status == \"\" {",
+		pkg: payments, run: "TestBrowserCheckout",
 	},
 }

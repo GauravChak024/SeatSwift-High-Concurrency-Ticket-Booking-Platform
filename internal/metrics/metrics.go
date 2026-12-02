@@ -19,6 +19,8 @@ type Metrics struct {
 	Reservations  *prometheus.CounterVec
 	SeatHolds     *prometheus.CounterVec
 	SeatsReleased prometheus.Counter
+	Settlements   *prometheus.CounterVec
+	Webhooks      *prometheus.CounterVec
 }
 
 func New() *Metrics {
@@ -52,5 +54,13 @@ func New() *Metrics {
 			Name: "seats_released_total",
 			Help: "Seats released because a checkout ran out of time.",
 		}),
+		Settlements: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "payment_settlements_total",
+			Help: "Payments by what happened to them.",
+		}, []string{"result"}),
+		Webhooks: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "stripe_webhooks_total",
+			Help: "Stripe webhook deliveries by outcome.",
+		}, []string{"outcome"}),
 	}
 }

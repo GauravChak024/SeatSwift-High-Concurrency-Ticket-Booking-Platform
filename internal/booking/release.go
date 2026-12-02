@@ -8,10 +8,12 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"seatswift/internal/apperr"
+	"seatswift/internal/outbox"
 )
 
-// release frees the seats of pending reservations the caller has locked.
-func release(ctx context.Context, tx pgx.Tx, reservationIDs []int, status string) (changes []Change, err error) {
+// release frees the seats of pending reservations the caller has locked, and
+// closes any payment left open for them.
+func release(ctx context.Context, tx pgx.Tx, reservationIDs []int, intents []string, status string) (changes []Change, err error) {
 	if len(reservationIDs) == 0 {
 		return nil, nil
 	}
@@ -30,6 +32,11 @@ func release(ctx context.Context, tx pgx.Tx, reservationIDs []int, status string
 			changes, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Change])
 			return err
 		})
+	for _, intent := range intents {
+		if err := outbox.QueueCancelIntent(&batch, intent); err != nil {
+			return nil, err
+		}
+	}
 	// The callback above fills changes while the batch closes, so this can't be
 	// one return statement: Go doesn't say which of the two is evaluated first.
 	if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
@@ -44,8 +51,10 @@ func (e *Engine) Cancel(ctx context.Context, userID, reservationID int) error {
 	err := e.db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		var owner int
 		var status string
-		err := tx.QueryRow(ctx, "SELECT user_id, status FROM reservations WHERE id = $1 FOR UPDATE", reservationID).
-			Scan(&owner, &status)
+		var intent *string
+		err := tx.QueryRow(ctx, `
+			SELECT user_id, status, stripe_payment_intent_id
+			FROM reservations WHERE id = $1 FOR UPDATE`, reservationID).Scan(&owner, &status, &intent)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return errReservationNotFound()
@@ -57,7 +66,11 @@ func (e *Engine) Cancel(ctx context.Context, userID, reservationID int) error {
 			return apperr.Conflict("RESERVATION_NOT_CANCELLABLE",
 				fmt.Sprintf("Only pending reservations can be cancelled. This one is %s.", status))
 		}
-		changes, err = release(ctx, tx, []int{reservationID}, Cancelled)
+		var intents []string
+		if intent != nil {
+			intents = append(intents, *intent)
+		}
+		changes, err = release(ctx, tx, []int{reservationID}, intents, Cancelled)
 		return err
 	})
 	if err != nil {
@@ -86,7 +99,7 @@ func (e *Engine) expire(ctx context.Context, ids []int, limit int) (ExpireResult
 	var changes []Change
 	err := e.db.InTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id FROM reservations
+			SELECT id, stripe_payment_intent_id FROM reservations
 			WHERE status = 'pending' AND hold_expires_at <= now()
 			  AND ($1::int[] IS NULL OR id = ANY($1))
 			ORDER BY hold_expires_at, id
@@ -95,10 +108,20 @@ func (e *Engine) expire(ctx context.Context, ids []int, limit int) (ExpireResult
 		if err != nil {
 			return err
 		}
-		if lapsed, err = pgx.CollectRows(rows, pgx.RowTo[int]); err != nil {
+		var id int
+		var intent *string
+		var intents []string
+		lapsed = nil
+		if _, err := pgx.ForEachRow(rows, []any{&id, &intent}, func() error {
+			lapsed = append(lapsed, id)
+			if intent != nil {
+				intents = append(intents, *intent)
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
-		changes, err = release(ctx, tx, lapsed, Expired)
+		changes, err = release(ctx, tx, lapsed, intents, Expired)
 		return err
 	})
 	if err != nil {

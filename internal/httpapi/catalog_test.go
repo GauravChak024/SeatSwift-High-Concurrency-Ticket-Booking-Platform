@@ -98,9 +98,7 @@ func TestSeatMapInvalidation(t *testing.T) {
 
 	// Losing Redis's data must not bring an old version back either.
 	first.Exec("UPDATE seats SET price_paise = 54321 WHERE seat_code = 'A1'")
-	for _, key := range first.Redis.Keys(context.Background(), cfg.Redis.Prefix+"*").Val() {
-		first.Redis.Del(context.Background(), key)
-	}
+	first.ForgetRedis()
 	if r := first.Get(seatsPath(show), "").Want(200); !strings.Contains(string(r.Raw), "54321") {
 		t.Error("served a map from before Redis was wiped")
 	}
