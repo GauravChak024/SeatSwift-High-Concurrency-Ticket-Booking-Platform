@@ -104,6 +104,7 @@ func (e *Engine) Settle(ctx context.Context, p Payment) (Settlement, error) {
 		return "", err
 	}
 
+	e.jobQueued()
 	e.metrics.Settlements.WithLabelValues(string(settlement)).Inc()
 	switch settlement {
 	case SettledNow:
@@ -150,9 +151,10 @@ func refund(ctx context.Context, tx pgx.Tx, p Payment, amountOK bool) error {
 	var write pgx.Batch
 	recordPayment(&write, p, "refund_pending")
 	if err := outbox.Queue(&write, outbox.Job{
-		Type:      outbox.Refund,
-		Payload:   outbox.Payload{ReservationID: p.ReservationID, PaymentIntentID: p.IntentID, Reason: reason},
-		DedupeKey: "refund:" + p.IntentID,
+		Type:        outbox.Refund,
+		Payload:     outbox.Payload{ReservationID: p.ReservationID, PaymentIntentID: p.IntentID, Reason: reason},
+		DedupeKey:   "refund:" + p.IntentID,
+		MaxAttempts: outbox.RefundAttempts,
 	}); err != nil {
 		return err
 	}

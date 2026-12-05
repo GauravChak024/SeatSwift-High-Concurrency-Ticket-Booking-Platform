@@ -20,9 +20,11 @@ import (
 	"seatswift/internal/config"
 	"seatswift/internal/mail"
 	"seatswift/internal/metrics"
+	"seatswift/internal/ops"
 	"seatswift/internal/payment"
 	"seatswift/internal/ratelimit"
 	"seatswift/internal/seatmap"
+	"seatswift/internal/worker"
 )
 
 // Pinger is a dependency whose health the readiness probe reports.
@@ -41,6 +43,8 @@ type Deps struct {
 	Seats    *seatmap.Store
 	Bookings *booking.Engine
 	Payments *payment.Service
+	Ops      *ops.Service
+	Workers  *worker.Workers
 
 	// Nil limiters turn rate limiting off.
 	APILimit  *ratelimit.Limiter
@@ -60,6 +64,8 @@ type Server struct {
 	seats     *seatmap.Store
 	bookings  *booking.Engine
 	payments  *payment.Service
+	ops       *ops.Service
+	workers   *worker.Workers
 	apiLimit  *ratelimit.Limiter
 	authLimit *ratelimit.Limiter
 
@@ -71,7 +77,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, log: d.Log, metrics: d.Metrics, db: d.DB, redis: d.Redis,
 		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, catalog: d.Catalog, seats: d.Seats, bookings: d.Bookings,
-		payments: d.Payments,
+		payments: d.Payments, ops: d.Ops, workers: d.Workers,
 		apiLimit: d.APILimit, authLimit: d.AuthLimit,
 	}
 	s.background.SetLimit(64)
@@ -121,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	s.catalogRoutes(route)
 	s.bookingRoutes(route)
 	s.paymentRoutes(route)
+	s.staffRoutes(route)
 	mux.Handle("POST /api/payments/webhook", s.handle(s.withDeadline(s.webhook)))
 
 	mux.Handle("GET /healthz", s.handle(s.healthz))

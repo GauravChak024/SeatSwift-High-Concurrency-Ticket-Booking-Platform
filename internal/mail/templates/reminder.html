@@ -1,0 +1,10 @@
+{{template "head" "Show reminder"}}
+<h2>Your show starts in {{.Minutes}} minutes</h2>
+<div class="card">
+<p><strong>{{.Booking.MovieTitle}}</strong></p>
+<p>{{.Booking.Screen}}, seats {{join .Booking.Seats}}</p>
+<p>{{.Booking.ShowTime}}</p>
+<p>Booking code: <strong>{{upper .Booking.BookingCode}}</strong></p>
+</div>
+<p>See you at the theatre!</p>
+{{template "foot"}}

@@ -21,6 +21,9 @@ type Metrics struct {
 	SeatsReleased prometheus.Counter
 	Settlements   *prometheus.CounterVec
 	Webhooks      *prometheus.CounterVec
+	Refunds       prometheus.Counter
+	Jobs          *prometheus.CounterVec
+	JobDuration   *prometheus.HistogramVec
 }
 
 func New() *Metrics {
@@ -62,5 +65,18 @@ func New() *Metrics {
 			Name: "stripe_webhooks_total",
 			Help: "Stripe webhook deliveries by outcome.",
 		}, []string{"outcome"}),
+		Refunds: f.NewCounter(prometheus.CounterOpts{
+			Name: "payment_refunds_total",
+			Help: "Payments returned because they bought nothing.",
+		}),
+		Jobs: f.NewCounterVec(prometheus.CounterOpts{
+			Name: "outbox_jobs_total",
+			Help: "Job runs by type and outcome.",
+		}, []string{"type", "outcome"}),
+		JobDuration: f.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "outbox_job_duration_seconds",
+			Help:    "How long jobs take.",
+			Buckets: prometheus.ExponentialBuckets(.005, 4, 8),
+		}, []string{"type"}),
 	}
 }

@@ -62,6 +62,7 @@ func (s *Service) generateDay(ctx context.Context, offset int) (created int, err
 			new_seats AS (
 				INSERT INTO seat_instances (show_id, seat_id)
 				SELECT n.id, s.id FROM new_shows n JOIN seats s ON s.screen_id = n.screen_id
+				ORDER BY n.id, s.id
 			)
 			SELECT count(*) FROM new_shows`, ist.Name, offset).Scan(&created)
 	})

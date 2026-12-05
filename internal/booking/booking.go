@@ -52,12 +52,19 @@ type Engine struct {
 	metrics *metrics.Metrics
 	cfg     config.Booking
 	log     *slog.Logger
+	// jobQueued nudges a worker in this process, so an email doesn't wait for
+	// the next poll.
+	jobQueued func()
 }
+
+// OnJobQueued sets a function to call after a commit that queued work.
+func (e *Engine) OnJobQueued(f func()) { e.jobQueued = f }
 
 func NewEngine(db *postgres.DB, client *redisx.Client, seats *seatmap.Store, m *metrics.Metrics, cfg config.Booking, log *slog.Logger) *Engine {
 	return &Engine{
 		db: db, redis: client, seats: seats, metrics: m, cfg: cfg, log: log,
-		holds: &holds{redis: client, metrics: m, cfg: cfg},
+		holds:     &holds{redis: client, metrics: m, cfg: cfg},
+		jobQueued: func() {},
 	}
 }
 

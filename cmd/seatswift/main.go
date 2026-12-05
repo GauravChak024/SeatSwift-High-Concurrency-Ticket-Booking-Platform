@@ -1,6 +1,7 @@
 // Command seatswift is the whole backend in one binary.
 //
-//	seatswift api          serve HTTP
+//	seatswift api          serve HTTP, and run the workers unless RUN_WORKERS=false
+//	seatswift worker       run only the background workers
 //	seatswift migrate      apply database migrations
 //	seatswift seed         add a demo line-up and demo users
 //	seatswift healthcheck  probe a running API, for container health checks
@@ -54,6 +55,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 			return err
 		}
 		return a.Serve(ctx)
+
+	case "worker":
+		a, err := app.New(cfg, log)
+		if err != nil {
+			return err
+		}
+		return a.Work(ctx)
 
 	case "migrate":
 		applied, err := postgres.Migrate(ctx, cfg.DB.URL, migrations.FS)

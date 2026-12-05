@@ -22,6 +22,9 @@ type removal struct {
 	name     string
 	file     string
 	old, new string
+	// also is a second edit, for when two safeguards cover each other and only
+	// losing both should matter.
+	also [2]string
 	// pkg and run pick the tests that should fail. The run repeats a few times,
 	// because a race only shows when the timing is right.
 	pkg, run string
@@ -108,10 +111,16 @@ func try(r removal) (caught bool, detail string, err error) {
 	if err != nil {
 		return false, "", err
 	}
-	if n := bytes.Count(source, []byte(r.old)); n != 1 {
-		return false, "", fmt.Errorf("found %d times in %s, want once", n, r.file)
+	for _, change := range [][2]string{{r.old, r.new}, r.also} {
+		if change[0] == "" {
+			continue
+		}
+		if n := bytes.Count(source, []byte(change[0])); n != 1 {
+			return false, "", fmt.Errorf("found %d times in %s, want once: %s", n, r.file, change[0])
+		}
+		source = bytes.Replace(source, []byte(change[0]), []byte(change[1]), 1)
 	}
-	if err := os.WriteFile(path, bytes.Replace(source, []byte(r.old), []byte(r.new), 1), 0o644); err != nil {
+	if err := os.WriteFile(path, source, 0o644); err != nil {
 		return false, "", err
 	}
 

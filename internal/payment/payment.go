@@ -23,6 +23,7 @@ import (
 	"seatswift/internal/booking"
 	"seatswift/internal/config"
 	"seatswift/internal/metrics"
+	"seatswift/internal/outbox"
 	"seatswift/internal/postgres"
 )
 
@@ -247,4 +248,29 @@ func (s *Service) markRefunded(ctx context.Context, intentID string, also func(*
 		}
 		return tx.SendBatch(ctx, &batch).Close()
 	})
+}
+
+// RefundJob returns a payment that bought nothing, then tells the customer.
+func (s *Service) RefundJob(ctx context.Context, p outbox.Payload) error {
+	if err := s.gateway.Refund(ctx, p.PaymentIntentID); err != nil {
+		return err
+	}
+	// If the process dies here the job runs again, and Stripe answers with the
+	// refund it already made.
+	err := s.markRefunded(ctx, p.PaymentIntentID, func(batch *pgx.Batch) error {
+		return outbox.Queue(batch, outbox.Job{
+			Type:      outbox.RefundEmail,
+			Payload:   outbox.Payload{ReservationID: p.ReservationID},
+			DedupeKey: "refund-email:" + p.PaymentIntentID,
+		})
+	})
+	if err == nil {
+		s.metrics.Refunds.Inc()
+	}
+	return err
+}
+
+// CancelIntentJob closes a payment nobody should complete any more.
+func (s *Service) CancelIntentJob(ctx context.Context, p outbox.Payload) error {
+	return s.gateway.CancelIntent(ctx, p.PaymentIntentID)
 }

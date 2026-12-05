@@ -1,0 +1,12 @@
+{{template "head" "Booking confirmed"}}
+<h2>Your tickets are ready</h2>
+<div class="card code">{{upper .BookingCode}}</div>
+<div class="card">
+<p><strong>Movie:</strong> {{.MovieTitle}}</p>
+<p><strong>Screen:</strong> {{.Screen}}</p>
+<p><strong>Show time:</strong> {{.ShowTime}}</p>
+<p><strong>Seats:</strong> {{join .Seats}}</p>
+<p><strong>Total paid:</strong> {{rupees .TotalAmount}}</p>
+</div>
+<p>Please arrive 30 minutes before the show and give this code at the gate.</p>
+{{template "foot"}}

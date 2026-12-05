@@ -44,6 +44,7 @@ type Config struct {
 	Catalog   Catalog
 	Booking   Booking
 	Payment   Payment
+	Worker    Worker
 }
 
 type DB struct {
@@ -126,8 +127,26 @@ type Booking struct {
 	StaleAfter time.Duration
 	// RemindBefore is how long before the show the reminder email goes out.
 	RemindBefore time.Duration
+	// CheckInWindow is how long before the show the gate opens.
+	CheckInWindow time.Duration
 	// Currency is what a payment has to be in to be accepted.
 	Currency string
+}
+
+type Worker struct {
+	// Enabled runs the workers inside the API process. Turn it off to run them
+	// separately with "seatswift worker".
+	Enabled     bool
+	Concurrency int
+	// DBConns is a pool of its own, so a sale can't starve refunds and emails.
+	DBConns int
+	Poll    time.Duration
+	// Lease is how long a claimed job belongs to its worker. If the worker dies,
+	// nobody else touches the job until it runs out.
+	Lease        time.Duration
+	JobTimeout   time.Duration
+	DrainTimeout time.Duration
+	ExpiryEvery  time.Duration
 }
 
 type Payment struct {
@@ -222,7 +241,18 @@ func Load(getenv func(string) string) (Config, error) {
 			FastPath:           e.bool("SEAT_HOLD_FAST_PATH", true),
 			StaleAfter:         e.duration("SEAT_HOLD_STALE_AFTER", 20*time.Second),
 			RemindBefore:       e.duration("REMIND_BEFORE", 30*time.Minute),
+			CheckInWindow:      e.duration("CHECK_IN_WINDOW", 30*time.Minute),
 			Currency:           strings.ToLower(e.str("PAYMENT_CURRENCY", "inr")),
+		},
+		Worker: Worker{
+			Enabled:      e.bool("RUN_WORKERS", true),
+			Concurrency:  e.int("WORKER_CONCURRENCY", 16, 1),
+			DBConns:      e.int("WORKER_DB_CONNS", 6, 3),
+			Poll:         e.duration("OUTBOX_POLL", time.Second),
+			Lease:        e.duration("OUTBOX_LEASE", time.Minute),
+			JobTimeout:   e.duration("OUTBOX_JOB_TIMEOUT", 30*time.Second),
+			DrainTimeout: e.duration("OUTBOX_DRAIN_TIMEOUT", 10*time.Second),
+			ExpiryEvery:  e.duration("EXPIRY_EVERY", 15*time.Second),
 		},
 		Payment: Payment{
 			StripeSecretKey:      e.str("STRIPE_SECRET_KEY", ""),
@@ -237,6 +267,9 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if c.Booking.StaleAfter <= c.RequestTimeout+c.DB.QueryTimeout {
 		e.fail("SEAT_HOLD_STALE_AFTER", "must be longer than REQUEST_TIMEOUT plus DB_QUERY_TIMEOUT")
+	}
+	if c.Worker.Lease <= c.Worker.JobTimeout+10*time.Second {
+		e.fail("OUTBOX_LEASE", "must be at least 10s longer than OUTBOX_JOB_TIMEOUT, or a slow job runs twice")
 	}
 	if c.Booking.HoldTTL <= c.Booking.StaleAfter {
 		e.fail("HOLD_TTL", "must be longer than SEAT_HOLD_STALE_AFTER")

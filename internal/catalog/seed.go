@@ -55,7 +55,8 @@ func seedScreens(ctx context.Context, q postgres.Querier) error {
 		INSERT INTO seats (screen_id, row_number, col_number, seat_code, price_paise)
 		SELECT id, r, c, chr(64 + r) || c,
 		       CASE WHEN r <= 5 THEN 20000 WHEN r <= 10 THEN 30000 ELSE 40000 END
-		FROM new_screens, generate_series(1, 15) r, generate_series(1, 20) c`)
+		FROM new_screens, generate_series(1, 15) r, generate_series(1, 20) c
+		ORDER BY id, r, c`)
 	return err
 }
 

@@ -20,11 +20,20 @@ const (
 	CancelIntent      = "payment.cancel_intent"
 )
 
+const (
+	// With the backoff in processor.go these keep trying for about 35 minutes and
+	// 3 hours. Refunds get the long one: an outage at Stripe mustn't strand money.
+	defaultAttempts = 12
+	RefundAttempts  = 24
+)
+
 type Job struct {
 	Type    string
 	Payload Payload
 	// At delays the job. The zero time means now.
 	At time.Time
+	// MaxAttempts is how often to try before giving up. Zero means the default.
+	MaxAttempts int
 	// DedupeKey makes queueing the same logical job twice a no-op.
 	DedupeKey string
 }
@@ -47,10 +56,13 @@ func Queue(batch *pgx.Batch, j Job) error {
 	if !j.At.IsZero() {
 		at = &j.At
 	}
+	if j.MaxAttempts == 0 {
+		j.MaxAttempts = defaultAttempts
+	}
 	batch.Queue(`
-		INSERT INTO outbox_jobs (type, payload, available_at, dedupe_key)
-		VALUES ($1, $2, COALESCE($3, now()), $4)
-		ON CONFLICT (dedupe_key) DO NOTHING`, j.Type, payload, at, j.DedupeKey)
+		INSERT INTO outbox_jobs (type, payload, available_at, dedupe_key, max_attempts)
+		VALUES ($1, $2, COALESCE($3, now()), $4, $5)
+		ON CONFLICT (dedupe_key) DO NOTHING`, j.Type, payload, at, j.DedupeKey, j.MaxAttempts)
 	return nil
 }
 

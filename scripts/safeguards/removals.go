@@ -3,6 +3,7 @@ package main
 const (
 	booking  = "./internal/booking"
 	payments = "./internal/payment"
+	jobs     = "./internal/outbox"
 )
 
 var removals = []removal{
@@ -121,5 +122,31 @@ var removals = []removal{
 		name: "payment: the browser is not believed",
 		file: "internal/payment/payment.go", old: "	if intent.Status != succeeded {", new: "	if intent.Status == \"\" {",
 		pkg: payments, run: "TestBrowserCheckout",
+	},
+	{
+		name: "outbox: workers don't claim the same job",
+		file: "internal/outbox/processor.go", old: "				LIMIT $1\n				FOR UPDATE SKIP LOCKED", new: "				LIMIT $1",
+		pkg: jobs, run: "TestSeveralProcessors",
+	},
+	{
+		name: "outbox: a late worker can't finish a lost job",
+		file: "internal/outbox/processor.go", old: "WHERE id = $1 AND attempts = $2 AND status = 'processing'", new: "WHERE id = $1 AND $2::int > 0",
+		pkg: jobs, run: "TestALateWorker",
+	},
+	{
+		name: "outbox: shutdown waits for running jobs",
+		file: "internal/outbox/processor.go", old: "context.WithCancel(context.WithoutCancel(ctx))", new: "context.WithCancel(ctx)",
+		pkg: jobs, run: "TestShutdownFinishes",
+	},
+	{
+		name: "outbox: a panic is contained",
+		file: "internal/outbox/processor.go", old: "if panicked := recover(); panicked != nil {", new: "if panicked := error(nil); panicked != nil {",
+		pkg: jobs, run: "TestFailures",
+	},
+	{
+		name: "gate: the booking and its seats are locked",
+		file: "internal/booking/checkin.go", old: "			WHERE r.booking_code = $1\n			FOR UPDATE OF r`", new: "			WHERE r.booking_code = $1`",
+		also: [2]string{"			ORDER BY si.id FOR UPDATE OF si`, d.BookingID)", "			ORDER BY si.id`, d.BookingID)"},
+		pkg:  "./internal/worker", run: "TestTwoGates",
 	},
 }
