@@ -45,6 +45,7 @@ type Config struct {
 	Booking   Booking
 	Payment   Payment
 	Worker    Worker
+	Realtime  Realtime
 }
 
 type DB struct {
@@ -147,6 +148,14 @@ type Worker struct {
 	JobTimeout   time.Duration
 	DrainTimeout time.Duration
 	ExpiryEvery  time.Duration
+}
+
+type Realtime struct {
+	MaxClients int
+	// Buffer is how many events a slow browser may fall behind before it is
+	// disconnected and made to start again.
+	Buffer    int
+	Heartbeat time.Duration
 }
 
 type Payment struct {
@@ -253,6 +262,11 @@ func Load(getenv func(string) string) (Config, error) {
 			JobTimeout:   e.duration("OUTBOX_JOB_TIMEOUT", 30*time.Second),
 			DrainTimeout: e.duration("OUTBOX_DRAIN_TIMEOUT", 10*time.Second),
 			ExpiryEvery:  e.duration("EXPIRY_EVERY", 15*time.Second),
+		},
+		Realtime: Realtime{
+			MaxClients: e.int("STREAM_MAX_CLIENTS", 10_000, 1),
+			Buffer:     e.int("STREAM_BUFFER", 64, 1),
+			Heartbeat:  e.duration("STREAM_HEARTBEAT", 20*time.Second),
 		},
 		Payment: Payment{
 			StripeSecretKey:      e.str("STRIPE_SECRET_KEY", ""),

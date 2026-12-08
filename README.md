@@ -6,7 +6,7 @@ This is a ground-up rewrite of my Node.js version. The HTTP contract stays the s
 
 ## Status
 
-Done so far: Postgres access and migrations, Redis with a circuit breaker, accounts, one-time codes, revocable sessions, rate limits, the movie catalogue and schedule, cached seat maps, the two-layer reservation engine, Stripe payments, background jobs, gate check-in and an admin API.
+Done so far: Postgres access and migrations, Redis with a circuit breaker, accounts, one-time codes, revocable sessions, rate limits, the movie catalogue and schedule, cached seat maps, the two-layer reservation engine, Stripe payments, background jobs, gate check-in, an admin API, and live seat maps.
 
 ## Running it
 

@@ -24,6 +24,8 @@ type Metrics struct {
 	Refunds       prometheus.Counter
 	Jobs          *prometheus.CounterVec
 	JobDuration   *prometheus.HistogramVec
+	StreamClients prometheus.Gauge
+	StreamDrops   prometheus.Counter
 }
 
 func New() *Metrics {
@@ -78,5 +80,13 @@ func New() *Metrics {
 			Help:    "How long jobs take.",
 			Buckets: prometheus.ExponentialBuckets(.005, 4, 8),
 		}, []string{"type"}),
+		StreamClients: f.NewGauge(prometheus.GaugeOpts{
+			Name: "stream_clients",
+			Help: "Open live seat map streams on this instance.",
+		}),
+		StreamDrops: f.NewCounter(prometheus.CounterOpts{
+			Name: "stream_clients_dropped_total",
+			Help: "Streams ended because the browser fell too far behind.",
+		}),
 	}
 }

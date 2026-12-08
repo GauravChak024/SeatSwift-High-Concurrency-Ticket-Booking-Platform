@@ -189,6 +189,18 @@ func (s *Service) Shows(ctx context.Context, f ShowFilter) (shows []Show, err er
 	return shows, err
 }
 
+// RequireShow returns a 404 error if the show doesn't exist.
+func (s *Service) RequireShow(ctx context.Context, id int) error {
+	var exists bool
+	err := s.db.Run(ctx, func(ctx context.Context, q postgres.Querier) error {
+		return q.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM shows WHERE id = $1)", id).Scan(&exists)
+	})
+	if err == nil && !exists {
+		return apperr.NotFound("SHOW_NOT_FOUND", "Show not found")
+	}
+	return err
+}
+
 func lastSync(ctx context.Context, q postgres.Querier) (*time.Time, error) {
 	var raw string
 	err := q.QueryRow(ctx, "SELECT value FROM system_config WHERE key = $1", lastSyncKey).Scan(&raw)

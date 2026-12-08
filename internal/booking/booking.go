@@ -25,6 +25,7 @@ import (
 	"seatswift/internal/config"
 	"seatswift/internal/metrics"
 	"seatswift/internal/postgres"
+	"seatswift/internal/realtime"
 	"seatswift/internal/redisx"
 	"seatswift/internal/seatmap"
 )
@@ -48,6 +49,7 @@ type Engine struct {
 	db      *postgres.DB
 	redis   *redisx.Client
 	seats   *seatmap.Store
+	hub     *realtime.Hub
 	holds   *holds
 	metrics *metrics.Metrics
 	cfg     config.Booking
@@ -60,9 +62,9 @@ type Engine struct {
 // OnJobQueued sets a function to call after a commit that queued work.
 func (e *Engine) OnJobQueued(f func()) { e.jobQueued = f }
 
-func NewEngine(db *postgres.DB, client *redisx.Client, seats *seatmap.Store, m *metrics.Metrics, cfg config.Booking, log *slog.Logger) *Engine {
+func NewEngine(db *postgres.DB, client *redisx.Client, seats *seatmap.Store, hub *realtime.Hub, m *metrics.Metrics, cfg config.Booking, log *slog.Logger) *Engine {
 	return &Engine{
-		db: db, redis: client, seats: seats, metrics: m, cfg: cfg, log: log,
+		db: db, redis: client, seats: seats, hub: hub, metrics: m, cfg: cfg, log: log,
 		holds:     &holds{redis: client, metrics: m, cfg: cfg},
 		jobQueued: func() {},
 	}
@@ -73,8 +75,9 @@ type Change struct {
 	Show, Seat, User int
 }
 
-// announce brings Redis in line with a commit: holds, then cached seat maps. It
-// is one pipeline, so the cost is a single round trip however many seats moved.
+// announce tells everyone about a commit: holds, then cached seat maps, then
+// browsers, who may fetch the map the moment they hear. It is one pipeline, so
+// the cost is a single round trip however many seats moved.
 //
 // It is detached from the request. The commit has happened, and a browser that
 // disconnects at this point shouldn't leave everyone else with an old map.
@@ -83,11 +86,13 @@ func (e *Engine) announce(ctx context.Context, status string, changes []Change) 
 		return
 	}
 	byShow := map[int][]Change{}
+	news := map[int][]realtime.SeatChange{}
 	for _, c := range changes {
 		byShow[c.Show] = append(byShow[c.Show], c)
+		news[c.Show] = append(news[c.Show], realtime.SeatChange{ID: c.Seat, Status: status})
 	}
 
-	e.redis.Try(context.WithoutCancel(ctx), "announce seat changes", func(ctx context.Context, rdb *redis.Client) error {
+	told := e.redis.Try(context.WithoutCancel(ctx), "announce seat changes", func(ctx context.Context, rdb *redis.Client) error {
 		_, err := rdb.Pipelined(ctx, func(pipe redis.Pipeliner) error {
 			for show, seats := range byShow {
 				switch status {
@@ -99,11 +104,17 @@ func (e *Engine) announce(ctx context.Context, status string, changes []Change) 
 					e.holds.releaseIn(ctx, pipe, show, seats)
 				}
 				e.seats.InvalidateIn(ctx, pipe, show)
+				e.hub.PublishIn(ctx, pipe, show, news[show])
 			}
 			return nil
 		})
 		return err
 	})
+	if !told {
+		for show, seats := range news {
+			e.hub.DeliverLocally(show, seats)
+		}
+	}
 }
 
 type Reservation struct {

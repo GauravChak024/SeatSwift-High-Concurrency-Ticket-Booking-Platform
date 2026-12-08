@@ -149,4 +149,19 @@ var removals = []removal{
 		also: [2]string{"			ORDER BY si.id FOR UPDATE OF si`, d.BookingID)", "			ORDER BY si.id`, d.BookingID)"},
 		pkg:  "./internal/worker", run: "TestTwoGates",
 	},
+	{
+		name: "live: a slow client is dropped",
+		file: "internal/realtime/hub.go", old: "		c.dismiss()\n		h.metrics.StreamDrops.Inc()", new: "		h.metrics.StreamDrops.Inc()",
+		pkg: "./internal/realtime", run: "TestASlowClient",
+	},
+	{
+		name: "live: clients resync after Redis returns",
+		file: "internal/realtime/hub.go", old: "				h.resyncAll()\n", new: "",
+		pkg: "./internal/httpapi", run: "TestViewersResync",
+	},
+	{
+		name: "live: streams outlive the server's deadlines",
+		file: "internal/httpapi/stream.go", old: "		_ = conn.SetWriteDeadline(time.Now().Add(streamWriteTimeout))\n", new: "",
+		pkg: "./internal/httpapi", run: "TestLiveUpdatesReach",
+	},
 }

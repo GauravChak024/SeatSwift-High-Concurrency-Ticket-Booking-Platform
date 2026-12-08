@@ -74,7 +74,10 @@ func (s *Server) observe(next http.Handler) http.Handler {
 				route = "unmatched"
 			}
 			elapsed := time.Since(started)
-			s.metrics.HTTPDuration.WithLabelValues(r.Method, route, strconv.Itoa(rec.status)).Observe(elapsed.Seconds())
+			// A stream's duration says how long someone looked at a page.
+			if route != streamPattern {
+				s.metrics.HTTPDuration.WithLabelValues(r.Method, route, strconv.Itoa(rec.status)).Observe(elapsed.Seconds())
+			}
 			s.logRequest(r, route, rec.status, elapsed)
 		}()
 

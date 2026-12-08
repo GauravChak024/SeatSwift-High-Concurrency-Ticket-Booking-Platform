@@ -23,6 +23,7 @@ import (
 	"seatswift/internal/ops"
 	"seatswift/internal/payment"
 	"seatswift/internal/ratelimit"
+	"seatswift/internal/realtime"
 	"seatswift/internal/seatmap"
 	"seatswift/internal/worker"
 )
@@ -45,6 +46,7 @@ type Deps struct {
 	Payments *payment.Service
 	Ops      *ops.Service
 	Workers  *worker.Workers
+	Hub      *realtime.Hub
 
 	// Nil limiters turn rate limiting off.
 	APILimit  *ratelimit.Limiter
@@ -66,6 +68,7 @@ type Server struct {
 	payments  *payment.Service
 	ops       *ops.Service
 	workers   *worker.Workers
+	hub       *realtime.Hub
 	apiLimit  *ratelimit.Limiter
 	authLimit *ratelimit.Limiter
 
@@ -77,7 +80,7 @@ func New(d Deps) *Server {
 	s := &Server{
 		cfg: d.Config, log: d.Log, metrics: d.Metrics, db: d.DB, redis: d.Redis,
 		mailer: d.Mailer, auth: d.Auth, otps: d.OTPs, catalog: d.Catalog, seats: d.Seats, bookings: d.Bookings,
-		payments: d.Payments, ops: d.Ops, workers: d.Workers,
+		payments: d.Payments, ops: d.Ops, workers: d.Workers, hub: d.Hub,
 		apiLimit: d.APILimit, authLimit: d.AuthLimit,
 	}
 	s.background.SetLimit(64)
@@ -129,6 +132,9 @@ func (s *Server) Handler() http.Handler {
 	s.paymentRoutes(route)
 	s.staffRoutes(route)
 	mux.Handle("POST /api/payments/webhook", s.handle(s.withDeadline(s.webhook)))
+
+	// No deadline on this one: it stays open for as long as the browser does.
+	mux.Handle(streamPattern, s.handle(s.limitRequests(s.seatStream)))
 
 	mux.Handle("GET /healthz", s.handle(s.healthz))
 	mux.Handle("GET /readyz", s.handle(s.readyz))

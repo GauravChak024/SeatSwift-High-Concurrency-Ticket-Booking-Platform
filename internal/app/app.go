@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -27,6 +28,7 @@ import (
 	"seatswift/internal/payment"
 	"seatswift/internal/postgres"
 	"seatswift/internal/ratelimit"
+	"seatswift/internal/realtime"
 	"seatswift/internal/redisx"
 	"seatswift/internal/seatmap"
 	"seatswift/internal/worker"
@@ -43,6 +45,7 @@ type App struct {
 	auth     *auth.Service
 	catalog  *catalog.Service
 	seats    *seatmap.Store
+	hub      *realtime.Hub
 	bookings *booking.Engine
 	payments *payment.Service
 	workers  *worker.Workers
@@ -80,6 +83,7 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 	}
 
 	a.seats = seatmap.NewStore(a.db, a.redis, a.metrics)
+	a.hub = realtime.NewHub(a.redis, a.metrics, cfg.Realtime, log)
 	gateway := payment.NewGateway(cfg.Payment, log)
 
 	// Requests and background work run the same code on different pools.
@@ -91,7 +95,7 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 
 func (a *App) buildWorkers(gateway *payment.Gateway) (*worker.Workers, *outbox.Processor) {
 	cfg, db := a.cfg, a.workerDB
-	bookings := booking.NewEngine(db, a.redis, a.seats, a.metrics, cfg.Booking, a.log)
+	bookings := booking.NewEngine(db, a.redis, a.seats, a.hub, a.metrics, cfg.Booking, a.log)
 	payments := payment.NewService(db, bookings, gateway, a.metrics, cfg.Payment, a.log)
 	movies := catalog.NewService(db, a.redis, cfg.Catalog, a.log)
 	emails := booking.NewEmails(db, a.mailer, cfg.Booking.RemindBefore)
@@ -110,7 +114,7 @@ func (a *App) buildAPI(gateway *payment.Gateway, processor *outbox.Processor) {
 	cfg := a.cfg
 	a.auth = auth.NewService(a.db, a.redis, cfg.Auth)
 	a.catalog = catalog.NewService(a.db, a.redis, cfg.Catalog, a.log)
-	a.bookings = booking.NewEngine(a.db, a.redis, a.seats, a.metrics, cfg.Booking, a.log)
+	a.bookings = booking.NewEngine(a.db, a.redis, a.seats, a.hub, a.metrics, cfg.Booking, a.log)
 	a.bookings.OnJobQueued(processor.Wake)
 	a.payments = payment.NewService(a.db, a.bookings, gateway, a.metrics, cfg.Payment, a.log)
 
@@ -118,7 +122,7 @@ func (a *App) buildAPI(gateway *payment.Gateway, processor *outbox.Processor) {
 		Config: cfg, Log: a.log, Metrics: a.metrics, DB: a.db, Redis: a.redis, Mailer: a.mailer,
 		Auth: a.auth, OTPs: auth.NewOTPs(a.redis, cfg.Auth.OTP, cfg.Auth.JWTSecret),
 		Catalog: a.catalog, Seats: a.seats, Bookings: a.bookings, Payments: a.payments,
-		Ops: ops.NewService(a.db, a.redis, a.catalog, cfg), Workers: a.workers,
+		Ops: ops.NewService(a.db, a.redis, a.catalog, cfg), Workers: a.workers, Hub: a.hub,
 	}
 	if limits := cfg.RateLimit; limits.Enabled {
 		deps.APILimit = ratelimit.New(a.redis, "api", limits.API, limits.APIWindow)
@@ -132,12 +136,16 @@ func (a *App) Handler() http.Handler     { return a.handler }
 func (a *App) Auth() *auth.Service       { return a.auth }
 func (a *App) Bookings() *booking.Engine { return a.bookings }
 func (a *App) SeatMaps() *seatmap.Store  { return a.seats }
+func (a *App) Hub() *realtime.Hub        { return a.hub }
 func (a *App) Workers() *worker.Workers  { return a.workers }
 
 // Listen runs the subscriptions that keep this instance in step with the
 // others, until ctx ends.
 func (a *App) Listen(ctx context.Context) {
-	a.auth.ListenForRevocations(ctx)
+	var group sync.WaitGroup
+	group.Go(func() { a.auth.ListenForRevocations(ctx) })
+	group.Go(func() { a.hub.Listen(ctx) })
+	group.Wait()
 }
 
 // Close waits for background work, then lets go of the connections it needs.
@@ -167,6 +175,7 @@ func (a *App) Serve(ctx context.Context) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(a.log.Handler(), slog.LevelWarn),
 	}
+	public.RegisterOnShutdown(a.hub.Close)
 
 	return a.run(ctx,
 		func() error {
