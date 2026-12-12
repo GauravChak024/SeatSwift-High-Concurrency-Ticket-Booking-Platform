@@ -49,8 +49,11 @@ type Config struct {
 }
 
 type DB struct {
-	URL            string
-	MaxConns       int
+	URL      string
+	MaxConns int
+	// MinConns are kept open, so the first seconds of a sale don't go on
+	// connecting.
+	MinConns       int
 	AcquireTimeout time.Duration
 	QueryTimeout   time.Duration
 	// MaxQueue caps how many callers may wait for a connection at once.
@@ -122,6 +125,9 @@ type Booking struct {
 	// FastPath off makes Postgres decide everything. It exists to measure what
 	// the Redis layer is worth.
 	FastPath bool
+	// LocalTTL is how long a process remembers that a seat was taken, so it can
+	// refuse the next request for it without asking Redis. Zero turns that off.
+	LocalTTL time.Duration
 	// StaleAfter is the age at which a hold in someone's way gets checked. It has
 	// to outlast the slowest reservation: a transaction that starts just before
 	// the request deadline and then uses its whole query deadline.
@@ -193,6 +199,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DB: DB{
 			URL:            e.str("DATABASE_URL", "postgres://postgres:password@localhost:5432/seatswift"),
 			MaxConns:       e.int("DB_MAX_CONNS", 20, 1),
+			MinConns:       e.int("DB_MIN_CONNS", 10, 0),
 			AcquireTimeout: e.duration("DB_ACQUIRE_TIMEOUT", 2*time.Second),
 			QueryTimeout:   e.duration("DB_QUERY_TIMEOUT", 8*time.Second),
 			MaxQueue:       e.int("DB_MAX_QUEUE", 2000, 1),
@@ -248,6 +255,7 @@ func Load(getenv func(string) string) (Config, error) {
 			MaxSeatsPerShow:    e.int("MAX_SEATS_PER_SHOW", 75, 1),
 			WindowDays:         e.int("BOOKING_WINDOW_DAYS", 0, 0),
 			FastPath:           e.bool("SEAT_HOLD_FAST_PATH", true),
+			LocalTTL:           e.duration("SEAT_HOLD_LOCAL_TTL", 500*time.Millisecond),
 			StaleAfter:         e.duration("SEAT_HOLD_STALE_AFTER", 20*time.Second),
 			RemindBefore:       e.duration("REMIND_BEFORE", 30*time.Minute),
 			CheckInWindow:      e.duration("CHECK_IN_WINDOW", 30*time.Minute),

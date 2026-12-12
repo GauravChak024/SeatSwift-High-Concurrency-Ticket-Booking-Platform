@@ -4,6 +4,7 @@ const (
 	booking  = "./internal/booking"
 	payments = "./internal/payment"
 	jobs     = "./internal/outbox"
+	chaos    = "./test/chaos"
 )
 
 var removals = []removal{
@@ -163,5 +164,30 @@ var removals = []removal{
 		name: "live: streams outlive the server's deadlines",
 		file: "internal/httpapi/stream.go", old: "		_ = conn.SetWriteDeadline(time.Now().Add(streamWriteTimeout))\n", new: "",
 		pkg: "./internal/httpapi", run: "TestLiveUpdatesReach",
+	},
+	{
+		name: "booking: a release reaches other instances' memory",
+		file: "internal/booking/booking.go", old: "	hub.OnFree(e.holds.forget)\n", new: "",
+		pkg: booking, run: "TestASeatSeenTaken",
+	},
+	{
+		name: "chaos: Redis commands have a deadline",
+		file: "internal/redisx/redisx.go", old: "context.WithTimeout(ctx, c.timeout)", new: "context.WithTimeout(ctx, c.timeout*1000)",
+		pkg: chaos, run: "TestRedisCutAndHung",
+	},
+	{
+		name: "chaos: queries have a deadline",
+		file: "internal/postgres/postgres.go", old: "context.WithTimeout(parent, limit)", new: "context.WithTimeout(parent, limit*1000)",
+		pkg: chaos, run: "TestPostgresCutAndHung",
+	},
+	{
+		name: "chaos: a full pool turns people away",
+		file: "internal/postgres/postgres.go", old: "context.WithTimeout(ctx, db.acquireTimeout)", new: "context.WithTimeout(ctx, db.acquireTimeout*1000)",
+		pkg: chaos, run: "TestAFullPool",
+	},
+	{
+		name: "chaos: streams end at shutdown",
+		file: "internal/app/app.go", old: "	public.RegisterOnShutdown(a.hub.Close)\n", new: "",
+		pkg: chaos, run: "TestSIGTERM",
 	},
 }

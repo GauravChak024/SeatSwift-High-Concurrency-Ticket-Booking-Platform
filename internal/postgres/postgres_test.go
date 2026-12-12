@@ -133,7 +133,7 @@ func TestAnExhaustedPoolFailsFast(t *testing.T) {
 	queued := make(chan error, 1)
 	go func() { queued <- db.Ping(context.Background()) }()
 	testkit.Eventually(t, 5*time.Second, "a queued caller", func() bool {
-		_, n := db.Stats()
+		_, _, _, n := db.Stats()
 		return n == 1
 	})
 

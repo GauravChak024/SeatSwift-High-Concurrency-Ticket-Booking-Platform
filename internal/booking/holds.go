@@ -11,6 +11,7 @@ import (
 	"seatswift/internal/config"
 	"seatswift/internal/metrics"
 	"seatswift/internal/redisx"
+	"seatswift/internal/ttlcache"
 )
 
 // holds is the first layer of the reservation engine. In a flash sale most
@@ -26,6 +27,42 @@ type holds struct {
 	redis   *redisx.Client
 	metrics *metrics.Metrics
 	cfg     config.Booking
+	// local remembers seats other people were seen holding a moment ago, or is
+	// nil. A popular seat is asked for again and again, and this answers without
+	// leaving the process. Forgetting early costs one trip to Redis. Remembering
+	// too long would hide a free seat, so entries live for a fraction of a second
+	// and are dropped when the seat is released.
+	local *ttlcache.Cache[seatRef, string]
+}
+
+type seatRef struct{ show, seat int }
+
+func newHolds(client *redisx.Client, m *metrics.Metrics, cfg config.Booking) *holds {
+	h := &holds{redis: client, metrics: m, cfg: cfg}
+	if cfg.LocalTTL > 0 {
+		h.local = ttlcache.New[seatRef, string](cfg.LocalTTL, 100_000)
+	}
+	return h
+}
+
+// takenLocally reports whether someone else was just seen holding one of these.
+func (h *holds) takenLocally(show int, seats []int, userID int) bool {
+	if h.local == nil {
+		return false
+	}
+	for _, seat := range seats {
+		if owner, ok := h.local.Get(seatRef{show, seat}); ok && !ownedBy(owner, userID) {
+			h.metrics.SeatHolds.WithLabelValues("conflict_local").Inc()
+			return true
+		}
+	}
+	return false
+}
+
+func (h *holds) forget(show, seat int) {
+	if h.local != nil {
+		h.local.Delete(seatRef{show, seat})
+	}
 }
 
 const (
@@ -151,11 +188,15 @@ func (h *holds) acquire(ctx context.Context, show int, seats []int, owner string
 	h.metrics.SeatHolds.WithLabelValues("conflict").Inc()
 	var r holdResult
 	for i := 1; i+2 < len(reply); i += 3 {
-		r.blocked = append(r.blocked, blocker{
+		b := blocker{
 			seat:  seats[reply[i].(int64)-1],
 			owner: reply[i+1].(string),
 			ttl:   time.Duration(reply[i+2].(int64)) * time.Second,
-		})
+		}
+		r.blocked = append(r.blocked, b)
+		if h.local != nil {
+			h.local.Set(seatRef{show, b.seat}, b.owner)
+		}
 	}
 	return r
 }
@@ -213,6 +254,9 @@ func (h *holds) clearStale(
 		return false
 	}
 	h.metrics.SeatHolds.WithLabelValues("stale_cleared").Add(float64(len(keys)))
+	for seat := range free {
+		h.forget(show, seat)
+	}
 	return len(keys) == len(blocked)
 }
 

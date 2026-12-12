@@ -71,6 +71,7 @@ func Open(cfg config.DB) (*DB, error) {
 	}
 
 	pc.MaxConns = int32(cfg.MaxConns)
+	pc.MinConns = int32(min(cfg.MinConns, cfg.MaxConns))
 	pc.MaxConnIdleTime = 5 * time.Minute
 	pc.HealthCheckPeriod = 15 * time.Second
 	pc.PingTimeout = time.Second
@@ -115,9 +116,10 @@ func Open(cfg config.DB) (*DB, error) {
 func (db *DB) Close() { db.pool.Close() }
 
 // Stats reports pool usage and how many callers are queueing.
-func (db *DB) Stats() (stat *pgxpool.Stat, queued int64) {
-	stat = db.pool.Stat()
-	return stat, max(0, db.admitted.Load()-int64(stat.AcquiredConns()))
+func (db *DB) Stats() (inUse, idle, limit int32, queued int64) {
+	stat := db.pool.Stat()
+	inUse = stat.AcquiredConns()
+	return inUse, stat.IdleConns(), stat.MaxConns(), max(0, db.admitted.Load()-int64(inUse))
 }
 
 // acquire queues for a connection, but not forever and not behind an unbounded

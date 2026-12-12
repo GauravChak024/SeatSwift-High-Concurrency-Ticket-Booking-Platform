@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -469,4 +470,35 @@ func TestTheSeatMapFollowsEveryChange(t *testing.T) {
 	if s := statusOfA1(); s != "free" {
 		t.Errorf("after cancelling: %v", s)
 	}
+}
+
+func TestASeatSeenTakenIsRefusedWithoutAskingRedis(t *testing.T) {
+	t.Parallel()
+	cfg := testkit.Config(t)
+	cfg.Booking.LocalTTL = time.Hour // So only a release can end it.
+	here, there := testkit.Start(t, cfg), testkit.Start(t, cfg)
+	testkit.Eventually(t, 5*time.Second, "both instances to listen", func() bool {
+		n, _ := here.Redis.Publish(context.Background(), cfg.Redis.Prefix+"seats:0", "{}").Result()
+		return n == 2
+	})
+	show, winner, others := here.Show(soon), here.User(), here.Users(3)
+	id := there.Reserve(winner, show, show.Seats[:2], "Idempotency-Key", "k").ReservationID()
+
+	for range 3 {
+		here.Reserve(others[0], show, show.Seats[:1]).Want(409, "SEATS_UNAVAILABLE")
+	}
+	if metrics := string(here.Get("/metrics", "").Raw); !strings.Contains(metrics, `seat_holds_total{result="conflict_local"} 2`) {
+		t.Error("the second and third refusals should not have left the process")
+	}
+	// The winner retrying is not a stranger, whatever this instance remembers.
+	if again := here.Reserve(winner, show, show.Seats[:2], "Idempotency-Key", "k").ReservationID(); again != id {
+		t.Errorf("the winner's retry got reservation %d, want %d", again, id)
+	}
+
+	// Released on the other instance, and on sale here a moment later.
+	there.Do("DELETE", fmt.Sprintf("/api/bookings/%d", id), winner.Token, nil).Want(200)
+	testkit.Eventually(t, 3*time.Second, "the seat to be sold here", func() bool {
+		return here.Reserve(others[1], show, show.Seats[:1]).Status == 200
+	})
+	here.Audit()
 }

@@ -90,3 +90,17 @@ func New() *Metrics {
 		}),
 	}
 }
+
+// WatchPool exports the state of a connection pool. The queue is the number to
+// alert on: it grows before anything else looks wrong.
+func (m *Metrics) WatchPool(name string, stats func() (inUse, idle, limit int32, queued int64)) {
+	gauge := func(metric, help string, read func() float64) {
+		promauto.With(m.Registry).NewGaugeFunc(prometheus.GaugeOpts{
+			Name: metric, Help: help, ConstLabels: prometheus.Labels{"pool": name},
+		}, read)
+	}
+	gauge("db_pool_in_use", "Connections running a query.", func() float64 { n, _, _, _ := stats(); return float64(n) })
+	gauge("db_pool_idle", "Connections waiting for work.", func() float64 { _, n, _, _ := stats(); return float64(n) })
+	gauge("db_pool_limit", "Most connections the pool will open.", func() float64 { _, _, n, _ := stats(); return float64(n) })
+	gauge("db_pool_queued", "Callers waiting for a connection.", func() float64 { _, _, _, n := stats(); return float64(n) })
+}

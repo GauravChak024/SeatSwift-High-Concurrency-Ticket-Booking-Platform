@@ -9,6 +9,7 @@
 package realtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -66,6 +67,28 @@ type Hub struct {
 	shows  map[int]map[*Client]struct{}
 	closed bool
 	count  atomic.Int64
+	onFree []func(show, seat int)
+}
+
+// OnFree registers a function to call when a seat becomes free anywhere. It must
+// be called before Listen.
+func (h *Hub) OnFree(f func(show, seat int)) { h.onFree = append(h.onFree, f) }
+
+func (h *Hub) tellOfFreeSeats(payload []byte) {
+	if !bytes.Contains(payload, []byte(`"free"`)) {
+		return // Most messages, so don't decode those.
+	}
+	var m message
+	if json.Unmarshal(payload, &m) != nil {
+		return
+	}
+	for _, seat := range m.Seats {
+		if seat.Status == "free" {
+			for _, f := range h.onFree {
+				f(m.ShowID, seat.ID)
+			}
+		}
+	}
 }
 
 func NewHub(client *redisx.Client, m *metrics.Metrics, cfg config.Realtime, log *slog.Logger) *Hub {
@@ -116,6 +139,8 @@ func (h *Hub) offer(c *Client, frame []byte) {
 }
 
 func (h *Hub) deliver(show int, payload []byte) {
+	h.tellOfFreeSeats(payload)
+
 	// Built once, however many clients there are.
 	frame := make([]byte, 0, len(payload)+32)
 	frame = append(frame, "event: seats\ndata: "...)

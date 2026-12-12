@@ -67,7 +67,7 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 		return nil, err
 	}
 	workerPool := cfg.DB
-	workerPool.MaxConns = cfg.Worker.DBConns
+	workerPool.MaxConns, workerPool.MinConns = cfg.Worker.DBConns, 1
 	workerDB, err := postgres.Open(workerPool)
 	if err != nil {
 		db.Close()
@@ -78,6 +78,8 @@ func New(cfg config.Config, log *slog.Logger, options ...Option) (*App, error) {
 		cfg: cfg, log: log, metrics: metrics.New(), db: db, workerDB: workerDB,
 		redis: redisx.New(cfg.Redis, log), mailer: mail.NewSender(cfg.Mail, log),
 	}
+	a.metrics.WatchPool("api", db.Stats)
+	a.metrics.WatchPool("workers", workerDB.Stats)
 	for _, option := range options {
 		option(a)
 	}

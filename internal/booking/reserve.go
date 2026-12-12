@@ -81,6 +81,9 @@ func (e *Engine) reserve(ctx context.Context, r Request) (_ Receipt, outcome str
 	}
 	owner := ownerOf(r.UserID, token)
 
+	if e.holds.takenLocally(r.ShowID, r.SeatIDs, r.UserID) {
+		return Receipt{}, "rejected_local", errSeatsUnavailable()
+	}
 	hold := e.holds.acquire(ctx, r.ShowID, r.SeatIDs, owner)
 	if hold.conflict() {
 		// Only the user's own hold is worth a query: it may be their retry. A

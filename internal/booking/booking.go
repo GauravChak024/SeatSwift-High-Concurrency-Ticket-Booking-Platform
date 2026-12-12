@@ -63,11 +63,14 @@ type Engine struct {
 func (e *Engine) OnJobQueued(f func()) { e.jobQueued = f }
 
 func NewEngine(db *postgres.DB, client *redisx.Client, seats *seatmap.Store, hub *realtime.Hub, m *metrics.Metrics, cfg config.Booking, log *slog.Logger) *Engine {
-	return &Engine{
+	e := &Engine{
 		db: db, redis: client, seats: seats, hub: hub, metrics: m, cfg: cfg, log: log,
-		holds:     &holds{redis: client, metrics: m, cfg: cfg},
+		holds:     newHolds(client, m, cfg),
 		jobQueued: func() {},
 	}
+	// Seats can be released by another instance, or by the sweeper.
+	hub.OnFree(e.holds.forget)
+	return e
 }
 
 // Change is one seat that moved to a new state. User is who held it.
@@ -84,6 +87,12 @@ type Change struct {
 func (e *Engine) announce(ctx context.Context, status string, changes []Change) {
 	if len(changes) == 0 {
 		return
+	}
+	if status == Free {
+		// Not left to the broadcast, which takes a moment to come back round.
+		for _, c := range changes {
+			e.holds.forget(c.Show, c.Seat)
+		}
 	}
 	byShow := map[int][]Change{}
 	news := map[int][]realtime.SeatChange{}
