@@ -1,0 +1,26 @@
+# Each alert is something a customer would notice, or is about to.
+groups:
+  - name: seatswift
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 30s
+      - alert: RequestsFailing
+        expr: sum(rate(http_request_duration_seconds_count{status=~"5.."}[2m])) / sum(rate(http_request_duration_seconds_count[2m])) > 0.02
+        for: 2m
+        annotations: { summary: "More than 2% of requests are failing" }
+      - alert: ReservationsSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{route="POST /api/bookings/reserve"}[2m]))) > 0.5
+        for: 2m
+        annotations: { summary: "Reserving takes over 500 ms at p95" }
+      - alert: DatabaseQueueing
+        expr: db_pool_queued > 50
+        for: 1m
+        annotations: { summary: "Requests are queueing for a connection. This comes before timeouts" }
+      - alert: RedisLayerSkipped
+        expr: rate(seat_holds_total{result="skipped"}[1m]) > 0
+        for: 1m
+        annotations: { summary: "Redis is unavailable. Bookings still work, only slower" }
+      - alert: JobsDying
+        expr: increase(outbox_jobs_total{outcome="dead"}[10m]) > 0
+        annotations: { summary: "A job used up its retries. If it is a refund, someone is owed money" }

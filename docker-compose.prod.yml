@@ -1,0 +1,142 @@
+# The whole system: nginx in front of two API instances, a separate worker,
+# Postgres and Redis. Only nginx is reachable from outside.
+#
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+#
+# Optional parts:
+#   --profile demo        adds a demo line-up, and demo logins outside production,
+#                         then exits
+#   --profile monitoring  Prometheus on 9090 and Grafana on 3001, localhost only
+
+name: seatswift
+
+x-app: &app
+  build: .
+  image: seatswift
+  restart: unless-stopped
+  stop_grace_period: 30s
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  environment: &app-env
+    APP_ENV: ${APP_ENV:-production}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    # Reachable from Prometheus on the private network, and not published.
+    ADMIN_ADDR: ":6060"
+    DATABASE_URL: postgres://postgres:${DB_PASSWORD:?set DB_PASSWORD}@postgres:5432/seatswift
+    DB_MAX_CONNS: ${DB_MAX_CONNS:-25}
+    REDIS_ADDR: redis:6379
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+    STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+    STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+    STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    MAIL_TRANSPORT: ${MAIL_TRANSPORT:-smtp}
+    SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@seatswift.com}
+    TMDB_API_KEY: ${TMDB_API_KEY:-}
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+    ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
+    TRUSTED_PROXIES: "1"
+    BOOKING_WINDOW_DAYS: ${BOOKING_WINDOW_DAYS:-0}
+    RATE_LIMIT_API: ${RATE_LIMIT_API:-300}
+    RUN_WORKERS: "false"
+    # Long enough for nginx to stop sending requests before the port closes.
+    DRAIN_DELAY: 2s
+  depends_on: &ready
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+x-api: &api
+  <<: *app
+  healthcheck:
+    test: ["CMD", "/seatswift", "healthcheck"]
+    interval: 5s
+    timeout: 3s
+    retries: 5
+    start_period: 5s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: seatswift
+    command: postgres -c max_connections=100 -c shared_buffers=${PG_SHARED_BUFFERS:-256MB}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d seatswift"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    # noeviction: one-time codes and rate limits must not vanish quietly. A write
+    # that fails because memory is full is something the app already handles.
+    command: sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction'
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: migrate
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  seed:
+    <<: *app
+    command: seed
+    restart: "no"
+    profiles: [demo]
+
+  api-1: *api
+  api-2: *api
+
+  worker:
+    <<: *app
+    command: worker
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    image: seatswift-web
+    ports: ["${WEB_PORT:-8080}:8080"]
+    depends_on:
+      api-1: { condition: service_healthy }
+      api-2: { condition: service_healthy }
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: [monitoring]
+    volumes: ["./deploy/prometheus:/etc/prometheus:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
+
+volumes:
+  postgres:
+  redis:

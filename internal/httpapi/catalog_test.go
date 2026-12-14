@@ -53,6 +53,8 @@ func TestSeatMap(t *testing.T) {
 		t.Error("the second read should be an identical cache hit")
 	}
 	unchanged := a.Get(seatsPath(show), "", "If-None-Match", first.Header.Get("ETag")).Want(304)
+	a.Get(seatsPath(show), "", "If-None-Match", `"other", W/`+first.Header.Get("ETag")).Want(304) // As sent through nginx.
+	a.Get(seatsPath(show), "", "If-None-Match", `"other"`).Want(200)
 	if len(unchanged.Raw) != 0 {
 		t.Error("a 304 must have no body")
 	}

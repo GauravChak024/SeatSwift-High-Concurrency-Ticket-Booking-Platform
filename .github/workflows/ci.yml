@@ -33,3 +33,36 @@ jobs:
           go-version-file: go.mod
       - run: make lint
       - run: make test
+      - name: Flash sale with an audit
+        run: |
+          make build
+          bin/loadgen -spawn 2 -db "$TEST_DATABASE_URL" -redis "$TEST_REDIS_ADDR" -users 1000 -racers 300 -read-for 2s
+
+  stack:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: development
+      MAIL_TRANSPORT: log
+      DB_PASSWORD: ci
+      REDIS_PASSWORD: ci
+      JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      STRIPE_WEBHOOK_SECRET: whsec_local_dev
+      BOOKING_WINDOW_DAYS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start everything
+        run: |
+          docker compose -f docker-compose.prod.yml up -d --build --wait web worker
+          docker compose -f docker-compose.prod.yml run --rm seed
+      - name: API collection, through nginx
+        run: |
+          docker run --rm --network seatswift_default -v "$PWD/postman:/p:ro" node:24-slim \
+            npx --yes newman@6 run /p/SeatSwift.postman_collection.json \
+            -e /p/SeatSwift.local.postman_environment.json \
+            --env-var baseUrl=http://web:8080 --env-var instanceUrl=http://api-1:3000 \
+            --folder "0. Start here - sign in" --folder "2. Health and metrics" --folder "3. Catalogue" \
+            --folder "4. Seat map" --folder "5. Booking flow" --folder "6. Payment" \
+            --folder "7. Gate check-in (operator)" --folder "8. Cancelling" \
+            --folder "1. Monitoring - jobs and workers (admin)" --folder "9. Errors and access control"
+      - if: failure()
+        run: docker compose -f docker-compose.prod.yml logs

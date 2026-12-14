@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Operator Check-in | SeatSwift</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎬</text></svg>">
+    <link rel="stylesheet" href="css/common.css">
+    <style>
+        .result-section .result-title { color: #14532d; }
+        .result-section.error .result-title { color: #7f1d1d; }
+        .result-section .detail-label { color: #374151; }
+        .result-section .detail-value { color: #111827; }
+
+        .operator-container {
+            max-width: 800px;
+            margin: 60px auto;
+            padding: 30px;
+        }
+
+        .operator-card {
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 2px 20px rgba(0,0,0,0.08);
+        }
+
+        .operator-header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+
+        .operator-header h1 {
+            font-size: 32px;
+            color: var(--primary-color);
+            margin-bottom: 8px;
+        }
+
+        .operator-header p {
+            color: var(--text-secondary);
+            font-size: 16px;
+        }
+
+        .input-section {
+            margin-bottom: 30px;
+        }
+
+        .input-section label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--text-color);
+        }
+
+        .input-section input {
+            width: 100%;
+            padding: 14px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 18px;
+            font-family: monospace;
+        }
+
+        .input-section input:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+
+        .seat-selection {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .seat-selection h3 {
+            margin-bottom: 15px;
+            color: var(--text-color);
+        }
+
+        .seat-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .seat-checkbox {
+            display: flex;
+            align-items: center;
+            padding: 10px 16px;
+            background: white;
+            border: 2px solid #ddd;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .seat-checkbox:hover {
+            border-color: var(--primary-color);
+            background: #f0f8ff;
+        }
+
+        .seat-checkbox input[type="checkbox"] {
+            width: auto;
+            margin-right: 8px;
+        }
+
+        .seat-checkbox.checked {
+            border-color: var(--primary-color);
+            background: var(--primary-color);
+            color: white;
+        }
+
+        .seat-checkbox.already-checked-in {
+            background: #28a745;
+            border-color: #28a745;
+            color: white;
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .result-section {
+            margin-top: 30px;
+            padding: 24px;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .result-section.success {
+            background: #d4edda;
+            border: 2px solid #28a745;
+        }
+
+        .result-section.error {
+            background: #f8d7da;
+            border: 2px solid #dc3545;
+        }
+
+        .result-icon {
+            font-size: 48px;
+            text-align: center;
+            margin-bottom: 16px;
+        }
+
+        .result-title {
+            font-size: 24px;
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 16px;
+        }
+
+        .result-details {
+            margin-top: 20px;
+        }
+
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid rgba(0,0,0,0.1);
+        }
+
+        .detail-label {
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .detail-value {
+            font-weight: 500;
+            text-align: right;
+        }
+
+        .seats-display {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+        }
+
+        .seat-badge {
+            padding: 4px 10px;
+            background: #007bff;
+            color: white;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .seat-badge.checked-in {
+            background: #28a745;
+        }
+
+        .seat-badge.remaining {
+            background: #ffc107;
+            color: #000;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: var(--text-secondary);
+        }
+
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid var(--primary-color);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header>
+        <div class="container">
+            <div class="header-content">
+                <div class="logo" data-href="index.html" style="cursor: pointer;">
+                    <h1>🎬 SeatSwift</h1>
+                </div>
+                <nav>
+                    <a href="index.html" class="nav-link">Movies</a>
+                    <button id="profile-btn" class="icon-btn">
+                        <span id="profile-name">Profile</span>
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="operator-container">
+        <div class="operator-card">
+            <div class="operator-header">
+                <h1>🎫 Check-in System</h1>
+                <p>Enter 6-character booking code to validate and check-in guests</p>
+            </div>
+
+            <!-- Booking Code Input -->
+            <div class="input-section">
+                <label for="booking-id">Booking Code (6 characters)</label>
+                <input
+                    type="text"
+                    id="booking-id"
+                    placeholder="e.g., 3x7k9m"
+                    maxlength="6"
+                    style="text-transform: lowercase;"
+                    autocomplete="off"
+                />
+            </div>
+
+            <!-- Seat Selection (shown after fetching booking) -->
+            <div class="seat-selection" id="seat-selection">
+                <h3>Select Seats to Check-in (optional for partial check-in)</h3>
+                <p style="color: var(--text-secondary); margin-bottom: 15px; font-size: 14px;">
+                    Leave all unchecked to check-in all booked seats
+                </p>
+                <div class="seat-list" id="seat-list"></div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="action-buttons">
+                <button id="fetch-btn" class="btn btn-secondary" style="flex: 1;">
+                    Fetch Booking Details
+                </button>
+                <button id="checkin-btn" class="btn btn-primary" style="flex: 1; display: none;">
+                    Check-in
+                </button>
+            </div>
+
+            <!-- Loading State -->
+            <div class="loading" id="loading" style="display: none;">
+                <div class="spinner"></div>
+                <p>Processing...</p>
+            </div>
+
+            <!-- Result Section -->
+            <div class="result-section" id="result"></div>
+        </div>
+    </div>
+
+    <script type="module" src="js/app.js"></script>
+    <script type="module" src="js/pages/operator.js"></script>
+</body>
+</html>

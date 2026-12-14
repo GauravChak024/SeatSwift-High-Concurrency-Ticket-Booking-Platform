@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 5s
+
+rule_files: [alerts.yml]
+
+scrape_configs:
+  - job_name: seatswift
+    static_configs:
+      - targets: ["api-1:6060", "api-2:6060"]
+        labels: { role: api }
+      - targets: ["worker:6060"]
+        labels: { role: worker }

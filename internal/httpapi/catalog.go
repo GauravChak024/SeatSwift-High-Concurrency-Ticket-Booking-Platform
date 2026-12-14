@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"seatswift/internal/apperr"
@@ -106,11 +107,23 @@ func (s *Server) seatMap(w http.ResponseWriter, r *http.Request) error {
 	// Revalidate every time: a stale seat map sells a seat that's gone.
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("X-Cache-Hit", strconv.FormatBool(m.Hit))
-	if r.Header.Get("If-None-Match") == m.ETag {
+	if sameETag(r.Header.Get("If-None-Match"), m.ETag) {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	_, _ = w.Write(m.Body)
 	return nil
+}
+
+// sameETag compares the way If-None-Match should: weakly. nginx turns a strong
+// tag into a weak one when it compresses a response, so an exact comparison would
+// never match for a browser behind it.
+func sameETag(header, etag string) bool {
+	for candidate := range strings.SplitSeq(header, ",") {
+		if strings.TrimPrefix(strings.TrimSpace(candidate), "W/") == etag {
+			return true
+		}
+	}
+	return false
 }

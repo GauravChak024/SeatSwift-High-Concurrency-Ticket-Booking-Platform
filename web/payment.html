@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment - SeatSwift</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎬</text></svg>">
+    <link rel="stylesheet" href="css/common.css">
+    <link rel="stylesheet" href="css/payment.css">
+    <script src="https://js.stripe.com/v3/"></script>
+</head>
+<body>
+    <!-- Header -->
+    <header id="main-header">
+        <div class="header-content">
+            <div class="logo" data-href="index.html">
+                <h1>🎬 SeatSwift</h1>
+            </div>
+            <nav>
+                <a href="index.html" class="nav-link">Home</a>
+            </nav>
+            <div class="profile-section">
+                <button id="profile-btn" class="icon-btn">
+                    <span class="profile-icon">👤</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <div class="container">
+            <!-- Timer -->
+            <div class="timer-banner" id="reservation-timer">
+                <span class="timer-icon">⏱️</span>
+                <span id="timer-text">Time remaining: 5:00</span>
+            </div>
+
+            <div class="payment-container">
+                <!-- Booking Summary -->
+                <div class="booking-summary">
+                    <h2>Booking Summary</h2>
+
+                    <div class="movie-details" id="movie-details">
+                        <!-- Will be filled by JavaScript -->
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <div class="price-breakdown">
+                        <div class="price-row">
+                            <span>Tickets (<span id="seat-count">0</span> seats)</span>
+                            <span>₹<span id="tickets-amount">0</span></span>
+                        </div>
+                        <div class="price-row">
+                            <span>Tax (5%)</span>
+                            <span>₹<span id="convenience-fee">0</span></span>
+                        </div>
+                        <div class="divider"></div>
+                        <div class="price-row total">
+                            <span>Total Amount</span>
+                            <span>₹<span id="total-amount">0</span></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Payment Form -->
+                <div class="payment-form">
+                    <h2>Payment Details</h2>
+
+                    <div id="payment-message" class="alert" style="display: none;"></div>
+
+                    <form id="payment-form">
+                        <div id="payment-element">
+                            <!-- Stripe payment element will be inserted here -->
+                        </div>
+
+                        <button type="submit" id="submit-button" class="btn btn-primary btn-block">
+                            <span id="button-text">Pay Now</span>
+                            <div id="spinner" class="spinner" style="display: none;"></div>
+                        </button>
+                    </form>
+
+                    <div class="payment-footer">
+                        <p>🔒 Secure payment powered by Stripe</p>
+                        <p class="test-mode">Test Mode - Use card: 4242 4242 4242 4242</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="js/app.js"></script>
+    <script type="module" src="js/pages/payment.js"></script>
+</body>
+</html>
