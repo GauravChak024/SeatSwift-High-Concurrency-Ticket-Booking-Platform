@@ -29,13 +29,13 @@ Median of five runs, 20,000 customers for one 300-seat show, two instances, on o
 
 | Layers | Requests/s | p50 | p95 |
 |---|---|---|---|
-| Postgres only | 12,403 | 29.9 ms | 58.2 ms |
-| Postgres and Redis | 29,900 | 11.3 ms | 22.1 ms |
-| Postgres, Redis and memory | 52,557 | 3.9 ms | 20.6 ms |
+| Postgres only | 13,065 | 28.6 ms | 56.7 ms |
+| Postgres and Redis | 31,034 | 11.3 ms | 18.8 ms |
+| Postgres, Redis and memory | 58,417 | 3.4 ms | 19.1 ms |
 
 The risk is refusing a seat that has just come free. A release clears the memory on every instance through the same broadcast that updates browsers, and if that message is lost, the half second is the limit.
 
-Most of these requests are refusals, because one show sells out almost at once. The rate for real bookings is far lower and is measured separately.
+Most of these requests are refusals, because one show sells out almost at once. The rate for real bookings is far lower. [Measurements](10-measurements.md) has both.
 
 ## Something that didn't help
 

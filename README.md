@@ -2,44 +2,116 @@
 
 Movie ticket booking in Go, built to stay correct when thousands of people want the same seats at once.
 
-This is a ground-up rewrite of my Node.js version. The HTTP contract stays the same, so the existing frontend and API collection keep working while everything behind them changes.
+The interesting part isn't the CRUD. It's what happens during a flash sale, when a payment arrives after the hold has gone, or when Redis disappears halfway through.
 
-## Status
+## Results
 
-Done so far: Postgres access and migrations, Redis with a circuit breaker, accounts, one-time codes, revocable sessions, rate limits, the movie catalogue and schedule, cached seat maps, the two-layer reservation engine, Stripe payments, background jobs, gate check-in, an admin API, live seat maps, the web frontend and a full Docker stack.
+Measured with [`cmd/loadgen`](cmd/loadgen), which audits the database after every run. Two API processes, medians of 5 to 7 runs, everything on one laptop including the load generator.
 
-## Running it
+| Scenario | Requests/s | Reserve p95 |
+|---|---|---|
+| Flash sale: 3,000 people for 300 seats, 200 at a time | 24,372 | 19.8 ms |
+| 20,000 people for 300 seats, 400 at a time | 58,417 | 19.1 ms |
+| Real bookings: 10,000 people over 100 shows | 7,085, with 2,235 paid bookings/s | 45.2 ms |
 
-You need Go 1.26 and Docker.
+Across 45 runs and about 1.59 million sale requests, **no seat was sold twice** and every booking matched a payment. When 1,000 people went for one seat, exactly one got it, every time.
 
-```bash
-docker compose up -d --wait
-cp .env.example .env
-go run ./cmd/seatswift migrate
-go run ./cmd/seatswift seed
-go run ./cmd/seatswift api
-curl localhost:3000/api/movies
+In the first two rows most requests are refusals, because a show has 300 seats. The third row is the figure for selling. [Method, caveats and a comparison with my Node.js version](docs/design/10-measurements.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+    B[Browser] --> N[nginx]
+    S[Stripe] -->|webhooks| N
+    N --> A1[API]
+    N --> A2[API]
+    A1 & A2 --> R[(Redis)]
+    A1 & A2 --> P[(Postgres)]
+    W[Workers] --> P
+    W -->|refunds| S
+    W -->|email| M[SMTP]
+    R -.->|live updates| A1 & A2
 ```
 
-## Running everything in Docker
+**Three layers decide who gets a seat.** Each process remembers for half a second which seats it has just seen taken. A Redis Lua script then takes every requested seat or none. Postgres decides for real, with row locks in a fixed order and constraints that make a double sale impossible to store. Only the last one is needed to be correct. The others make saying no cheap.
 
-nginx, two API instances, a worker, Postgres and Redis:
+**Payments are applied once.** The browser and Stripe's webhook both end in one idempotent function. Money for seats that are gone is recorded and queued for refund in the same transaction that notices.
+
+**Side effects survive crashes.** Emails and refunds are jobs, written in the same transaction as the booking. A pool of goroutines claims them with `SKIP LOCKED`, under a lease with a fencing token, so a worker that wakes up late can't overwrite someone else's result.
+
+**Seats disappear live.** Changes fan out over Server-Sent Events with a goroutine and a bounded buffer per browser. One that falls behind is disconnected and starts again, because skipping a message would leave it wrong without knowing.
+
+**Nothing waits for ever.** Every database, Redis and Stripe call has a deadline. Circuit breakers and bounded queues turn an overload into a quick 503.
+
+## Broken on purpose
+
+`test/chaos` starts the real binary, kills it with SIGKILL halfway through a transaction, and cuts or hangs Postgres and Redis through a proxy.
+
+| What happens | Result |
+|---|---|
+| API killed inside a reservation, or while settling a payment | Nothing half done. The seats come back, or Stripe's retry finishes the job |
+| One of two instances killed during a sale | Customers cut off get their answer by retrying, and nobody loses a seat they were promised |
+| Redis gone during a race for one seat | One winner, from Postgres alone |
+| Postgres hangs without closing a connection | 503 in bounded time, and recovery without a restart |
+
+A test suite is only worth something if it can fail. `make safeguards` removes one protection at a time, such as the lock order or a deadline, and checks that a test notices. It covers 36 of them.
+
+## Run it
+
+With Docker, the whole system:
 
 ```bash
-cp .env.prod.example .env.prod   # and fill it in
+cp .env.prod.example .env.prod    # then fill it in
 docker compose --env-file .env.prod -f docker-compose.prod.yml --profile demo up -d --build
 ```
 
-Then open http://localhost:8080. To try it without Stripe or a mail account, set `APP_ENV=development` and `MAIL_TRANSPORT=log`.
+Open http://localhost:8080. To look around without Stripe or a mail account, set `APP_ENV=development`, `MAIL_TRANSPORT=log` and `STRIPE_WEBHOOK_SECRET=whsec_local_dev`. Add `--profile monitoring` for Prometheus and Grafana.
 
-## Testing
+The demo profile also creates these logins, but only in development mode, because the passwords are public:
+
+| Demo login | Password |
+|---|---|
+| customer@seatswift.com | customer123 |
+| operator@seatswift.com | operator123 |
+| admin@seatswift.com | admin123 |
+
+For development, with Go 1.26:
 
 ```bash
-make test
+docker compose up -d --wait       # Postgres and Redis
+cp .env.example .env
+go run ./cmd/seatswift migrate
+go run ./cmd/seatswift seed
+go run ./cmd/seatswift api        # and the workers, in the same process
 ```
 
-Tests run against a real Postgres and Redis. Each one gets its own database, copied from a migrated template, so they run in parallel without sharing rows.
+## Test it
 
-## Design
+```bash
+make test          # everything, with the race detector
+make load          # a flash sale, then an audit
+make safeguards    # do the tests notice when a protection is removed?
+```
 
-Decisions and the reasons behind them are in [docs/design](docs/design).
+Tests use a real Postgres and Redis. Each one gets its own database, copied from a migrated template, so they run in parallel. Only Stripe and mail delivery are imitated, and Stripe's own SDK talks to the imitation. Statement coverage is about 90%. The [Postman collection](postman) covers the API from the outside.
+
+## Layout
+
+```
+cmd/seatswift      api, worker, migrate, seed and healthcheck in one binary
+cmd/loadgen        flash-sale load test with an audit
+internal/booking   holds, reservations, settlement, expiry, check-in
+internal/outbox    the job queue and its worker pool
+internal/realtime  fan-out to browsers
+internal/...       see docs/design/00-overview.md
+test/chaos         killed processes and broken networks
+web, deploy        frontend, nginx, Prometheus, Grafana
+docs/design        what was decided, and why not something else
+```
+
+Start with the [system overview](docs/design/00-overview.md).
+
+## Limits
+
+There is one Postgres, one Redis and no failover. It has been run with imitation payments and local mail, on one machine, and has no real users.

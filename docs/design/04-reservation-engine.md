@@ -72,7 +72,7 @@ Parallel duplicates are the hard case. Both share an owner, so both pass Redis. 
 
 ## Round trips
 
-The time a row stays locked is mostly network. pgx sends the five reads and locks as one batch, and the three writes are one statement with data-modifying CTEs. A reservation is four or five round trips where the Node.js version used about fifteen.
+The time a row stays locked is mostly network. pgx sends the five reads and locks as one batch, and the three writes are one statement with data-modifying CTEs. With `BEGIN` and `COMMIT`, a reservation is five round trips where the Node.js version used twelve.
 
 ## Proving the tests work
 
