@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -188,7 +189,7 @@ func TestAdminAPI(t *testing.T) {
 		return nil
 	}
 
-	for _, path := range []string{"/api/admin/overview", "/api/admin/workers", "/api/admin/jobs", "/api/admin/webhooks"} {
+	for _, path := range []string{"/api/admin/workers", "/api/admin/jobs", "/api/admin/webhooks"} {
 		a.Get(path, "").Want(401)
 		a.Get(path, user.Token).Want(403)
 		a.Get(path, a.User("operator").Token).Want(403)
@@ -213,9 +214,9 @@ func TestAdminAPI(t *testing.T) {
 		t.Errorf("after a failure: %v", h)
 	}
 
-	stats := get("/api/admin/jobs/stats")
-	if stats["pending"] != float64(2) || stats["scheduled"] != float64(2) || stats["dead"] != float64(0) {
-		t.Errorf("stats: %v", stats)
+	// The email waits for a retry and the reminder for its time.
+	if pending := get("/api/admin/jobs?status=pending")["total"]; pending != float64(2) {
+		t.Errorf("pending jobs: %v", pending)
 	}
 	listed := get("/api/admin/jobs?type=booking.confirmation_email&limit=1")
 	job := listed["jobs"].([]any)[0].(Map)
@@ -229,8 +230,8 @@ func TestAdminAPI(t *testing.T) {
 	// It dies, the mailbox is emptied, and an admin sends it round again.
 	path := fmt.Sprintf("/api/admin/jobs/%v", job["id"])
 	a.Exec("UPDATE outbox_jobs SET status = 'dead', attempts = 12 WHERE id = $1", job["id"])
-	if s := get("/api/admin/overview")["status"]; s != "degraded" {
-		t.Errorf("a dead job should show: %v", s)
+	if problems := fmt.Sprint(get("/api/status")["problems"]); !strings.Contains(problems, "used up every retry") {
+		t.Errorf("a dead job should show: %v", problems)
 	}
 	a.Mail.Fail = nil
 	a.Post(path+"/retry", admin.Token, nil).Want(200)
@@ -243,9 +244,8 @@ func TestAdminAPI(t *testing.T) {
 	}
 	a.Post(path+"/retry", admin.Token, nil).Want(409, "JOB_NOT_RETRYABLE")
 
-	overview := get("/api/admin/overview")
-	if overview["status"] != "ok" || overview["payments"].(Map)["captured"].(Map)["amountPaise"] != float64(21000) {
-		t.Errorf("overview: %v", overview)
+	if problems := fmt.Sprint(get("/api/status")["problems"]); strings.Contains(problems, "used up every retry") {
+		t.Errorf("the retried job still shows: %v", problems)
 	}
 	if events := get("/api/admin/webhooks")["events"].([]any); len(events) != 1 {
 		t.Errorf("webhooks: %v", events)
@@ -340,4 +340,153 @@ func TestTwoGatesScanOneCode(t *testing.T) {
 		}
 	}
 	a.Audit()
+}
+
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	a := testkit.New(t)
+	r := a.Get("/api/version", "").Want(200) // No login.
+	about := r.JSON()
+	if about["database"] != "up" || about["redis"] != "up" || about["schema"] != "004_worker_build.sql" {
+		t.Errorf("about: %s", r.Raw)
+	}
+	if r.Header.Get("Cache-Control") != "no-store" {
+		t.Error("a cached answer could describe code that is gone")
+	}
+	host, _ := os.Hostname()
+	for _, private := range []string{host, a.Cfg.DB.URL, a.Cfg.Auth.JWTSecret, a.Cfg.Redis.Addr} {
+		if strings.Contains(string(r.Raw), private) {
+			t.Errorf("the public page gives away %q", private)
+		}
+	}
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		a.Do(method, "/api/version", "", nil).Want(404)
+	}
+
+	// It still has to answer when there is nothing behind it.
+	alone := testkit.New(t, func(c *config.Config) {
+		c.DB.URL, c.Redis.Addr = "postgres://nobody:x@127.0.0.1:1/none", "127.0.0.1:1"
+	})
+	if about := alone.Get("/api/version", "").Want(200).JSON(); about["database"] != "down" || about["redis"] != "down" || about["schema"] != nil {
+		t.Errorf("with everything down: %v", about)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	t.Parallel()
+	a := testkit.New(t)
+	status := func() Map {
+		r := a.Get("/api/status", "").Want(200) // No login.
+		if strings.Contains(string(r.Raw), "secret-host") {
+			t.Errorf("an error's text reached the public page: %s", r.Raw)
+		}
+		return r.JSON()
+	}
+	named := func(list any, key, name string) Map {
+		for _, item := range list.([]any) {
+			if item.(Map)[key] == name {
+				return item.(Map)
+			}
+		}
+		t.Fatalf("no %s in %v", name, list)
+		return nil
+	}
+	problems := func() string { return fmt.Sprint(status()["problems"]) }
+
+	if p := problems(); !strings.Contains(p, "Seat hold expiry has never run") {
+		t.Errorf("before any run: %s", p)
+	}
+	for _, name := range []string{"expiry", "outbox", "maintenance"} {
+		run(a, name)
+	}
+	s := status()
+	if s["status"] != "ok" || len(s["problems"].([]any)) != 0 {
+		t.Errorf("after every worker ran: %v %v", s["status"], s["problems"])
+	}
+	sweeper := named(s["workers"], "name", "expiry")
+	if sweeper["lastRun"] != "succeeded" || sweeper["everySeconds"] != float64(15) || sweeper["lastDurationMs"] == nil || sweeper["nextRunAt"] == nil {
+		t.Errorf("expiry: %v", sweeper)
+	}
+	if queue := named(s["workers"], "name", "outbox"); queue["continuous"] != true || queue["nextRunAt"] != nil {
+		t.Errorf("outbox: %v", queue)
+	}
+	for name, state := range map[string]string{"postgres": "up", "redis": "up", "live": "up", "stripe": "up", "email": "off", "movies": "off"} {
+		if got := named(s["services"], "name", name)["state"]; got != state {
+			t.Errorf("%s is %v, want %s", name, got, state)
+		}
+	}
+
+	// A job that keeps failing, and then gives up.
+	a.Mail.Fail = func(mail.Message) error { return errors.New("dial secret-host: refused") }
+	show := a.Show(soon)
+	a.Book(a.User(), show, show.Seats[:1])
+	run(a, "outbox")
+	email := named(status()["jobs"], "type", "booking.confirmation_email")
+	if email["retrying"] != float64(1) || named(status()["jobs"], "type", "booking.reminder_email")["scheduled"] != float64(1) {
+		t.Errorf("jobs: %v", status()["jobs"])
+	}
+	a.Exec("UPDATE outbox_jobs SET status = 'dead', finished_at = now() WHERE type = 'booking.confirmation_email'")
+	if s := status(); s["status"] != "degraded" || !strings.Contains(fmt.Sprint(s["problems"]), "1 job used up") {
+		t.Errorf("with a dead job: %v %v", s["status"], s["problems"])
+	}
+
+	// A worker that fails, and one that has gone quiet.
+	a.Exec("UPDATE worker_runs SET last_error = 'connect to secret-host', last_failure_at = now() WHERE name = 'expiry'")
+	a.Exec("UPDATE worker_runs SET last_finished_at = now() - interval '1 day' WHERE name = 'maintenance'")
+	if p := problems(); !strings.Contains(p, "Seat hold expiry: the last run failed") || !strings.Contains(p, "Maintenance has stopped") {
+		t.Errorf("problems: %s", p)
+	}
+	if got := named(status()["workers"], "name", "expiry")["lastRun"]; got != "failed" {
+		t.Errorf("lastRun = %v", got)
+	}
+
+	// Stripe stops answering. The page learns that from real calls.
+	a.Stripe.SetDown(true)
+	user := a.User()
+	id := a.Reserve(user, show, show.Seats[1:2]).ReservationID()
+	for range 5 {
+		a.Post("/api/payments/create-intent", user.Token, Map{"reservationId": id}).Want(502)
+	}
+	before := a.Stripe.Calls()
+	if p := problems(); !strings.Contains(p, "Stripe are failing") {
+		t.Errorf("problems: %s", p)
+	}
+	if a.Stripe.Calls() != before {
+		t.Error("looking at the page must not call Stripe")
+	}
+}
+
+func TestStatusWithEverythingDown(t *testing.T) {
+	t.Parallel()
+	a := testkit.New(t, func(c *config.Config) {
+		c.DB.URL, c.Redis.Addr = "postgres://nobody:x@127.0.0.1:1/none", "127.0.0.1:1"
+		c.Mail.Transport, c.Mail.Host, c.Mail.Port = config.MailSMTP, "127.0.0.1", 1
+	})
+	s := a.Get("/api/status", "").Want(200).JSON()
+	if s["status"] != "down" || len(s["problems"].([]any)) != 3 || s["workers"] != nil || s["jobs"] != nil {
+		t.Errorf("status: %v", s)
+	}
+}
+
+func TestProductionWithoutEmailIsAProblem(t *testing.T) {
+	t.Parallel()
+	a := testkit.New(t, func(c *config.Config) { c.Env = config.Production })
+	if p := fmt.Sprint(a.Get("/api/status", "").Want(200).JSON()["problems"]); !strings.Contains(p, "Emails are not being sent") {
+		t.Errorf("problems: %s", p)
+	}
+}
+
+func TestStatusIsSharedByACrowd(t *testing.T) {
+	t.Parallel()
+	a := testkit.New(t, func(c *config.Config) { c.StatusCacheTTL = time.Minute })
+	first := a.Get("/api/status", "").Want(200).JSON()["checkedAt"]
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			if a.Get("/api/status", "").JSON()["checkedAt"] != first {
+				t.Error("the checks ran again")
+			}
+		})
+	}
+	wg.Wait()
 }

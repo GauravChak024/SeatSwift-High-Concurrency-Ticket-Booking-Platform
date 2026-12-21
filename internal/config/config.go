@@ -35,6 +35,8 @@ type Config struct {
 	TrustedProxies int
 	AllowedOrigins []string
 	MetricsToken   string
+	// StatusCacheTTL is how long one answer on the public status page is reused.
+	StatusCacheTTL time.Duration
 
 	DB        DB
 	Redis     Redis
@@ -207,6 +209,7 @@ func Load(getenv func(string) string) (Config, error) {
 		TrustedProxies: e.int("TRUSTED_PROXIES", 0, 0),
 		AllowedOrigins: strings.Split(e.str("ALLOWED_ORIGINS", "http://localhost:8080"), ","),
 		MetricsToken:   e.str("METRICS_TOKEN", ""),
+		StatusCacheTTL: e.duration("STATUS_CACHE_TTL", 5*time.Second),
 		Redis: Redis{
 			Addr:     e.str("REDIS_ADDR", "localhost:6379"),
 			Password: e.str("REDIS_PASSWORD", ""),

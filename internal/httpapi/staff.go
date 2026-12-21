@@ -12,18 +12,32 @@ import (
 	"seatswift/internal/ops"
 )
 
+// about is what the support page shows. It needs no login, because the moment it
+// is wanted most is when something, perhaps logging in, isn't working.
+func (s *Server) about(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	return ok(w, s.ops.About(r.Context()))
+}
+
+// status is the rest of the support page: services, workers and jobs.
+func (s *Server) status(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	return ok(w, s.ops.Status(r.Context()))
+}
+
 // staffRoutes are for the people running the cinema: the gate, and admins.
 func (s *Server) staffRoutes(route router) {
+	route("GET /api/version", s.about)
+	route("GET /api/status", s.status)
+
 	gate := requireRole(auth.RoleOperator, auth.RoleAdmin)
 	route("POST /api/operator/validate", s.checkIn, s.authenticate, gate)
 	route("GET /api/operator/booking/{code}", s.previewBooking, s.authenticate, gate)
 
 	admin := requireRole(auth.RoleAdmin)
-	route("GET /api/admin/overview", s.overview, s.authenticate, admin)
 	route("GET /api/admin/workers", s.listWorkers, s.authenticate, admin)
 	route("POST /api/admin/workers/{name}/run", s.runWorker, s.authenticate, admin)
 	route("GET /api/admin/jobs", s.listJobs, s.authenticate, admin)
-	route("GET /api/admin/jobs/stats", s.jobStats, s.authenticate, admin)
 	route("GET /api/admin/jobs/{id}", s.getJob, s.authenticate, admin)
 	route("POST /api/admin/jobs/{id}/retry", s.retryJob, s.authenticate, admin)
 	route("GET /api/admin/webhooks", s.listWebhooks, s.authenticate, admin)
@@ -65,14 +79,6 @@ func (s *Server) previewBooking(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, body{"success": true, "booking": view})
-}
-
-func (s *Server) overview(w http.ResponseWriter, r *http.Request) error {
-	overview, err := s.ops.Overview(r.Context())
-	if err != nil {
-		return err
-	}
-	return ok(w, overview)
 }
 
 func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) error {
@@ -123,17 +129,6 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return ok(w, body{"success": true, "total": total, "limit": limit, "offset": offset, "jobs": jobs})
-}
-
-func (s *Server) jobStats(w http.ResponseWriter, r *http.Request) error {
-	queue, err := s.ops.Queue(r.Context())
-	if err != nil {
-		return err
-	}
-	return ok(w, struct {
-		Success bool `json:"success"`
-		ops.Queue
-	}{true, queue})
 }
 
 func (s *Server) oneJob(w http.ResponseWriter, r *http.Request, find func(context.Context, int) (ops.Job, error)) error {

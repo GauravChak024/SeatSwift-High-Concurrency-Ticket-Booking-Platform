@@ -115,6 +115,7 @@ There is no way back from `expired` to `confirmed`. A payment that arrives late 
 | `realtime` | Fan-out to browsers |
 | `auth` | Accounts, sessions and codes |
 | `postgres`, `redisx`, `breaker`, `ttlcache`, `ratelimit` | Infrastructure with limits built in |
+| `ops`, `buildinfo` | The support page's answers, and which code is running |
 | `config`, `apperr`, `logging`, `metrics`, `mail`, `ist` | Settings checked at startup, errors that know their HTTP status, logs, metrics, email, and Indian time |
 
 ### Patterns, and why each is there
@@ -131,6 +132,7 @@ There is no way back from `expired` to `confirmed`. A payment that arrives late 
 | Publish and subscribe | `realtime` | Instances don't need to know about each other |
 | Idempotency key | `booking`, `payment` | Retrying is always safe |
 | Sliding-window rate limit | `ratelimit` | Shared by every instance. Logins are charged for failures, and requests that send an email for every attempt, because there the success is what costs |
+| Passive health checks | `ops` | The status page reports what real calls saw. Probing Stripe on every view would let strangers spend its quota |
 | Dependency injection by hand | `app` | Constructor calls, checked by the compiler. A framework would hide the order things start in |
 | Functional options | `app.Option` | Tests swap the mail sender and nothing else |
 
@@ -153,3 +155,4 @@ There is no way back from `expired` to `confirmed`. A payment that arrives late 
 8. [Overload and failure](08-overload-and-failure.md)
 9. [Deployment and the frontend](09-deployment.md)
 10. [Measurements](10-measurements.md)
+11. [The support page](11-support-page.md)

@@ -96,3 +96,13 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
+
+.site-footer {
+    padding: 32px 20px;
+    text-align: center;
+    font-size: 14px;
+}
+
+.site-footer a {
+    color: var(--text-secondary);
+}

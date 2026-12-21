@@ -2,7 +2,7 @@
 
 55 requests with bodies, descriptions and tests. Each one saves what the next needs, so there are no IDs to copy.
 
-It is the collection my Node.js version uses, with two addresses changed and one request dropped: the time of the last movie sync comes with the movie list, so it no longer needs a request of its own. Passing it is how I know the Go server keeps the same contract.
+It is the collection my Node.js version uses, with two addresses changed, two requests added for the support page, and three dropped. The time of the last movie sync comes with the movie list, and the public status endpoint replaced the admin overview and job summary. Passing it is how I know the Go server keeps the same contract.
 
 ## In Postman
 

@@ -132,13 +132,6 @@ const items = [
         'Worker health values: `healthy`, `failing` (last run errored), `stale` (stopped running), `never_run`.',
         'Job status values: `pending`, `processing`, `done`, `dead` (exhausted its retries, needs attention).',
     ].join('\n'), [
-        request('System overview', 'GET', '/api/admin/overview', {
-            auth: AS_ADMIN,
-            description: 'One call for the whole picture: dependencies, workers, queue depth, movie sync, booking and payment totals. `status` is `ok`, `degraded` (Redis down, or dead jobs waiting) or `unavailable`.',
-            test: [
-                "pm.test('reports dependencies, workers and queue', () => { const b = pm.response.json(); pm.expect(b.services).to.have.keys('database', 'redis'); pm.expect(b.workers).to.have.length(3); pm.expect(b.queue).to.have.property('dead'); });",
-            ],
-        }),
         request('Worker status and last runs', 'GET', '/api/admin/workers', {
             auth: AS_ADMIN,
             description: 'For each worker: health, last start/finish/success/failure, duration, last result, last error, next run, and run counts. The data lives in Postgres, so it covers workers running in other processes and survives restarts.',
@@ -157,10 +150,6 @@ const items = [
         request('Run maintenance now', 'POST', '/api/admin/workers/maintenance/run', {
             auth: AS_ADMIN,
             description: 'Prunes old records, syncs movies if due, and extends the rolling 14-day show schedule.',
-        }),
-        request('Job queue summary', 'GET', '/api/admin/jobs/stats', {
-            auth: AS_ADMIN,
-            description: '`dueNow` is work that should be running right now, `scheduled` is future work such as reminders. A rising `oldestDueSeconds` means the workers are falling behind.',
         }),
         request('List jobs', 'GET', '/api/admin/jobs', {
             auth: AS_ADMIN,
@@ -214,6 +203,14 @@ const items = [
     ]),
 
     folder('3. Catalogue', 'Public browsing.', [
+        request('Running version', 'GET', '/api/version', {
+            description: 'Which commit this instance was built from, and whether it can reach Postgres and Redis. `modified` is true if the build had changes that were not committed. The support page at `/support` shows the same.',
+            test: ["pm.test('says what it is', () => pm.expect(pm.response.json()).to.include.keys('build', 'instance', 'database', 'redis', 'schema'));"],
+        }),
+        request('System status', 'GET', '/api/status', {
+            description: 'Health of every dependency, what each background worker last did and when it runs next, and the job queue by type. Public, so it says that something failed but not the error text. Admins get that from "Worker status and last runs".',
+            test: ["pm.test('covers services, workers and jobs', () => { const b = pm.response.json(); pm.expect(b.services).to.have.length(6); pm.expect(b.workers).to.have.length(3); pm.expect(b.jobs).to.have.length(5); });"],
+        }),
         request('Trigger movie sync (admin)', 'POST', '/api/movies/sync', {
             auth: AS_ADMIN,
             description: 'Replaces the line-up from TMDb. Existing bookings are kept. Returns 503 if `TMDB_API_KEY` is not set, and 502 if TMDb fails, in both cases leaving the line-up unchanged.',
@@ -415,7 +412,7 @@ const items = [
             expect: [401],
             description: 'Same response for a wrong password and an unknown account, so it cannot reveal who has an account. Repeated failures return 429.',
         }),
-        request('403 - customer calling an admin API', 'GET', '/api/admin/overview', { auth: AS_CUSTOMER, expect: [403] }),
+        request('403 - customer calling an admin API', 'GET', '/api/admin/workers', { auth: AS_CUSTOMER, expect: [403] }),
         request('403 - customer calling the sync API', 'POST', '/api/movies/sync', { auth: AS_CUSTOMER, expect: [403] }),
         request('400 - validation error', 'POST', '/api/bookings/reserve', {
             auth: AS_CUSTOMER,

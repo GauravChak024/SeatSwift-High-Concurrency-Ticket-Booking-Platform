@@ -103,10 +103,77 @@ function displayBookingSummary() {
     document.getElementById('total-amount').textContent = total_amount / 100;
 }
 
+// Stripe's published test cards. They only work with test keys, so the panel is
+// shown only then and can never appear on a live setup.
+const TEST_CARDS = {
+    pass: [
+        { number: '4242424242424242', brand: 'Visa', result: 'Paid straight away' },
+        { number: '5555555555554444', brand: 'Mastercard', result: 'Paid straight away' },
+        { number: '4000002500003155', brand: 'Visa', result: 'Asks for 3-D Secure: press Complete to pay, or Fail to see it declined' },
+    ],
+    fail: [
+        { number: '4000000000000002', brand: 'Visa', result: 'Card declined' },
+        { number: '4000000000009995', brand: 'Visa', result: 'Insufficient funds' },
+        { number: '4000000000000069', brand: 'Visa', result: 'Expired card' },
+        { number: '4000000000000127', brand: 'Visa', result: 'Incorrect CVC' },
+        { number: '4000000000000119', brand: 'Visa', result: 'Processing error' },
+    ],
+};
+
+// Some embedded browsers refuse the clipboard API, so fall back to the older
+// copy command on a temporary text box.
+async function copyText(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const box = document.createElement('textarea');
+        box.value = text;
+        box.setAttribute('readonly', '');
+        box.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+        document.body.appendChild(box);
+        box.select();
+        const copied = document.execCommand('copy');
+        box.remove();
+        return copied;
+    }
+}
+
+function showTestCards(publishableKey) {
+    const panel = document.getElementById('test-cards');
+    if (!panel || !publishableKey.startsWith('pk_test_')) return;
+
+    const row = ({ number, brand, result }) => `
+        <li class="test-card">
+            <div class="test-card-main">
+                <code class="test-card-number">${esc(number.replace(/(\d{4})(?=\d)/g, '$1 '))}</code>
+                <span class="test-card-brand">${esc(brand)}</span>
+            </div>
+            <div class="test-card-result">${esc(result)}</div>
+            <button type="button" class="test-card-copy" data-number="${esc(number)}"
+                aria-label="Copy card number ${esc(number)}">Copy</button>
+        </li>`;
+
+    document.getElementById('test-cards-pass').innerHTML = TEST_CARDS.pass.map(row).join('');
+    document.getElementById('test-cards-fail').innerHTML = TEST_CARDS.fail.map(row).join('');
+
+    panel.addEventListener('click', async (event) => {
+        const button = event.target.closest('.test-card-copy');
+        if (!button) return;
+        button.textContent = await copyText(button.dataset.number) ? 'Copied' : 'Select and copy';
+        setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    });
+
+    // On a phone the list would push the card form far down, so it starts closed.
+    panel.open = !window.matchMedia('(max-width: 768px)').matches;
+    panel.hidden = false;
+}
+
 async function initializeStripe(reservationId) {
     const publishableKey = await payments.getPublishableKey();
     if (!publishableKey) throw new Error('Payments are not configured on the server');
 
+    showTestCards(publishableKey);
     stripe = Stripe(publishableKey);
 
     const intent = await payments.createIntent(reservationId);

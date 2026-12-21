@@ -44,6 +44,8 @@ flowchart LR
 
 **Nothing waits for ever.** Every database, Redis and Stripe call has a deadline. Circuit breakers and bounded queues turn an overload into a quick 503.
 
+**It says how it is.** A read-only page at `/support` shows the running commit, the health of every dependency, and what each background worker last did and when it runs next. [How it stays safe to leave public](docs/design/11-support-page.md).
+
 ## Broken on purpose
 
 `test/chaos` starts the real binary, kills it with SIGKILL halfway through a transaction, and cuts or hangs Postgres and Redis through a proxy.
@@ -68,6 +70,14 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml --profile demo up
 
 Open http://localhost:8080. To look around without Stripe or a mail account, set `APP_ENV=development`, `MAIL_TRANSPORT=log` and `STRIPE_WEBHOOK_SECRET=whsec_local_dev`. Add `--profile monitoring` for Prometheus and Grafana.
 
+Stripe cannot reach a laptop, so `--profile stripe` runs the Stripe CLI to forward test-mode events to the stack. Put the secret it prints into `STRIPE_WEBHOOK_SECRET` first. It stays the same for a given key:
+
+```bash
+docker run --rm stripe/stripe-cli:v1.57.0 listen --api-key sk_test_... --print-secret
+```
+
+With a test key, the payment page lists Stripe's test cards, both ones that pay and ones that are declined.
+
 The demo profile also creates these logins, but only in development mode, because the passwords are public:
 
 | Demo login | Password |
@@ -75,6 +85,26 @@ The demo profile also creates these logins, but only in development mode, becaus
 | customer@seatswift.com | customer123 |
 | operator@seatswift.com | operator123 |
 | admin@seatswift.com | admin123 |
+
+### On a server
+
+`--profile https` puts Caddy in front, which gets a certificate from Let's Encrypt and renews it. A public IP address is enough, no domain needed. Ports 80 and 443 have to be open. In `.env.prod`:
+
+```bash
+SITE_ADDRESS=203.0.113.7                  # the IP address or domain
+ALLOWED_ORIGINS=https://203.0.113.7
+TRUSTED_PROXIES=2                         # Caddy and nginx, so rate limits see the real visitor
+WEB_PORT=127.0.0.1:8080                   # nginx is reached through Caddy only
+```
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile https up -d --build
+
+# once, on an empty database: five screens and their shows. No demo logins in production
+docker compose --env-file .env.prod -f docker-compose.prod.yml --profile demo run --rm seed
+```
+
+Stripe can then call `https://203.0.113.7/api/payments/webhook`. In test mode `--profile stripe` works on a server too, and needs no address at all.
 
 For development, with Go 1.26:
 
@@ -114,4 +144,4 @@ Start with the [system overview](docs/design/00-overview.md).
 
 ## Limits
 
-There is one Postgres, one Redis and no failover. It has been run with imitation payments and local mail, on one machine, and has no real users.
+There is one Postgres, one Redis and no failover. It has run on one machine, with Stripe in test mode, and has no real users.

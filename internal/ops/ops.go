@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/sync/errgroup"
 
 	"seatswift/internal/apperr"
 	"seatswift/internal/catalog"
@@ -26,11 +25,13 @@ type Service struct {
 	redis   Pinger
 	catalog *catalog.Service
 	cfg     config.Config
+	probes  Probes
 	started time.Time
+	status  statusCache
 }
 
-func NewService(db *postgres.DB, redis Pinger, c *catalog.Service, cfg config.Config) *Service {
-	return &Service{db: db, redis: redis, catalog: c, cfg: cfg, started: time.Now()}
+func NewService(db *postgres.DB, redis Pinger, c *catalog.Service, cfg config.Config, probes Probes) *Service {
+	return &Service{db: db, redis: redis, catalog: c, cfg: cfg, probes: probes, started: time.Now()}
 }
 
 type WorkerStatus struct {
@@ -48,6 +49,8 @@ type WorkerStatus struct {
 	NextRunAt       *time.Time      `json:"nextRunAt,omitempty"`
 	RunCount        int64           `json:"runCount"`
 	FailureCount    int64           `json:"failureCount"`
+	Commit          *string         `json:"commit,omitempty"`
+	Modified        bool            `json:"modified"`
 }
 
 // judge gives a worker some slack past its interval before calling it stale.
@@ -75,7 +78,8 @@ func (s *Service) Workers(ctx context.Context) ([]WorkerStatus, error) {
 	err := s.db.Run(ctx, func(ctx context.Context, q postgres.Querier) error {
 		rows, err := q.Query(ctx, `
 			SELECT name, instance, interval_seconds, last_started_at, last_finished_at, last_success_at,
-			       last_failure_at, last_duration_ms, last_error, last_result, run_count, failure_count
+			       last_failure_at, last_duration_ms, last_error, last_result, run_count, failure_count,
+			       build_commit, build_modified
 			FROM worker_runs`)
 		if err != nil {
 			return err
@@ -83,7 +87,8 @@ func (s *Service) Workers(ctx context.Context) ([]WorkerStatus, error) {
 		_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 			var w WorkerStatus
 			err := row.Scan(&w.Name, &w.Instance, &w.IntervalSeconds, &w.LastStartedAt, &w.LastFinishedAt,
-				&w.LastSuccessAt, &w.LastFailureAt, &w.LastDurationMs, &w.LastError, &w.LastResult, &w.RunCount, &w.FailureCount)
+				&w.LastSuccessAt, &w.LastFailureAt, &w.LastDurationMs, &w.LastError, &w.LastResult, &w.RunCount, &w.FailureCount,
+				&w.Commit, &w.Modified)
 			byName[w.Name] = w
 			return struct{}{}, err
 		})
@@ -102,51 +107,6 @@ func (s *Service) Workers(ctx context.Context) ([]WorkerStatus, error) {
 		statuses = append(statuses, w)
 	}
 	return statuses, nil
-}
-
-type Queue struct {
-	Pending          int                       `json:"pending"`
-	Processing       int                       `json:"processing"`
-	Done             int                       `json:"done"`
-	Dead             int                       `json:"dead"`
-	DueNow           int                       `json:"dueNow"`
-	Scheduled        int                       `json:"scheduled"`
-	OldestDueSeconds *int                      `json:"oldestDueSeconds"`
-	NextScheduledAt  *time.Time                `json:"nextScheduledAt"`
-	ByType           map[string]map[string]int `json:"byType"`
-}
-
-func (s *Service) Queue(ctx context.Context) (Queue, error) {
-	stats := Queue{ByType: map[string]map[string]int{}}
-	totals := map[string]int{}
-	err := s.db.Run(ctx, func(ctx context.Context, q postgres.Querier) error {
-		var batch pgx.Batch
-		batch.Queue("SELECT type, status, count(*) FROM outbox_jobs GROUP BY type, status").Query(func(rows pgx.Rows) error {
-			var kind, status string
-			var n int
-			_, err := pgx.ForEachRow(rows, []any{&kind, &status, &n}, func() error {
-				if stats.ByType[kind] == nil {
-					stats.ByType[kind] = map[string]int{}
-				}
-				stats.ByType[kind][status] = n
-				totals[status] += n
-				return nil
-			})
-			return err
-		})
-		batch.Queue(`
-			SELECT count(*) FILTER (WHERE available_at <= now()),
-			       count(*) FILTER (WHERE available_at > now()),
-			       extract(epoch FROM now() - min(available_at) FILTER (WHERE available_at <= now()))::int,
-			       min(available_at) FILTER (WHERE available_at > now())
-			FROM outbox_jobs WHERE status = 'pending'`).QueryRow(func(row pgx.Row) error {
-			return row.Scan(&stats.DueNow, &stats.Scheduled, &stats.OldestDueSeconds, &stats.NextScheduledAt)
-		})
-		return q.SendBatch(ctx, &batch).Close()
-	})
-	stats.Pending, stats.Processing = totals["pending"], totals["processing"]
-	stats.Done, stats.Dead = totals["done"], totals["dead"]
-	return stats, err
 }
 
 type Job struct {
@@ -253,100 +213,4 @@ func (s *Service) Webhooks(ctx context.Context, limit int) (events []WebhookEven
 		events = []WebhookEvent{}
 	}
 	return events, err
-}
-
-type Money struct {
-	Count       int   `json:"count"`
-	AmountPaise int64 `json:"amountPaise"`
-}
-
-type business struct {
-	reservations  map[string]int
-	payments      map[string]Money
-	activeMovies  int
-	upcomingShows int
-	lastShow      *time.Time
-}
-
-func (s *Service) business(ctx context.Context) (business, error) {
-	b := business{reservations: map[string]int{}, payments: map[string]Money{}}
-	err := s.db.Run(ctx, func(ctx context.Context, q postgres.Querier) error {
-		var batch pgx.Batch
-		batch.Queue("SELECT status, count(*) FROM reservations GROUP BY status").Query(func(rows pgx.Rows) error {
-			var status string
-			var n int
-			_, err := pgx.ForEachRow(rows, []any{&status, &n}, func() error { b.reservations[status] = n; return nil })
-			return err
-		})
-		batch.Queue("SELECT status, count(*), sum(amount_paise)::bigint FROM payments GROUP BY status").Query(func(rows pgx.Rows) error {
-			var status string
-			var m Money
-			_, err := pgx.ForEachRow(rows, []any{&status, &m.Count, &m.AmountPaise}, func() error { b.payments[status] = m; return nil })
-			return err
-		})
-		batch.Queue(`
-			SELECT (SELECT count(*) FROM movies WHERE is_active), count(*), max(start_at)
-			FROM shows WHERE start_at > now()`).QueryRow(func(row pgx.Row) error {
-			return row.Scan(&b.activeMovies, &b.upcomingShows, &b.lastShow)
-		})
-		return q.SendBatch(ctx, &batch).Close()
-	})
-	return b, err
-}
-
-// Overview is the whole picture in one call.
-func (s *Service) Overview(ctx context.Context) (map[string]any, error) {
-	var (
-		redisUp, syncDue, syncing bool
-		workers                   []WorkerStatus
-		queue                     Queue
-		totals                    business
-		lastSync                  *time.Time
-	)
-	group, ctx := errgroup.WithContext(ctx)
-	group.Go(func() error { redisUp = s.redis.Ping(ctx) == nil; return nil })
-	group.Go(func() error { syncing = s.catalog.IsSyncing(ctx); return nil })
-	group.Go(func() (err error) { workers, err = s.Workers(ctx); return err })
-	group.Go(func() (err error) { queue, err = s.Queue(ctx); return err })
-	group.Go(func() (err error) { totals, err = s.business(ctx); return err })
-	group.Go(func() (err error) { syncDue, err = s.catalog.SyncDue(ctx); return err })
-	group.Go(func() (err error) { lastSync, err = s.catalog.LastSync(ctx); return err })
-	if err := group.Wait(); err != nil {
-		return nil, err
-	}
-
-	status, redis := "ok", "up"
-	if !redisUp {
-		redis = "down"
-	}
-	if !redisUp || queue.Dead > 0 {
-		status = "degraded"
-	}
-	var nextSync *time.Time
-	if lastSync != nil {
-		next := lastSync.Add(s.cfg.Catalog.RefreshEvery)
-		nextSync = &next
-	}
-
-	return map[string]any{
-		"success":       true,
-		"status":        status,
-		"checkedAt":     time.Now().UTC(),
-		"instance":      worker.Instance,
-		"environment":   s.cfg.Env,
-		"uptimeSeconds": int(time.Since(s.started).Seconds()),
-		// Reaching this point took several queries, so Postgres is up.
-		"services": map[string]string{"database": "up", "redis": redis},
-		"workers":  workers,
-		"queue":    queue,
-		"movieSync": map[string]any{
-			"configured": s.catalog.Configured(), "syncing": syncing, "due": syncDue,
-			"lastSyncAt": lastSync, "nextSyncAt": nextSync,
-		},
-		"reservations": totals.reservations,
-		"payments":     totals.payments,
-		"schedule": map[string]any{
-			"activeMovies": totals.activeMovies, "upcomingShows": totals.upcomingShows, "lastScheduledShow": totals.lastShow,
-		},
-	}, nil
 }

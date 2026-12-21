@@ -6,4 +6,6 @@
 !migrations
 !web
 !deploy
+# So the image knows which commit it is. It isn't copied into the final one.
+!.git
 **/*_test.go

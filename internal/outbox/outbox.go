@@ -20,6 +20,9 @@ const (
 	CancelIntent      = "payment.cancel_intent"
 )
 
+// Types lists every job type.
+var Types = []string{ConfirmationEmail, ReminderEmail, RefundEmail, Refund, CancelIntent}
+
 const (
 	// With the backoff in processor.go these keep trying for about 35 minutes and
 	// 3 hours. Refunds get the long one: an outage at Stripe mustn't strand money.

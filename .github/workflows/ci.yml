@@ -66,3 +66,24 @@ jobs:
             --folder "1. Monitoring - jobs and workers (admin)" --folder "9. Errors and access control"
       - if: failure()
         run: docker compose -f docker-compose.prod.yml logs
+
+  # Only on main, only after everything above passed, and only once DEPLOY_HOST is
+  # set in the repository's settings. The key can start this deploy and nothing else.
+  deploy:
+    needs: [test, stack]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: deploy
+    permissions: {}
+    steps:
+      - name: Tell the server to fetch the new code
+        env:
+          KEY: ${{ secrets.DEPLOY_KEY }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$KEY" > ~/.ssh/deploy)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=30 "$HOST" seatswift

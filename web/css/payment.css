@@ -49,7 +49,7 @@
 
 .booking-summary,
 .payment-form {
-    background: var(--card-bg);
+    background: var(--bg-light);
     padding: 2rem;
     border-radius: 12px;
     border: 1px solid var(--border-color);
@@ -138,13 +138,110 @@
     font-size: 0.9rem;
 }
 
-.test-mode {
+/* Demo cards, shown only with a Stripe test key */
+.test-cards {
+    border: 1px dashed var(--warning-color);
+    border-radius: 8px;
+    background: rgba(255, 165, 0, 0.06);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.test-cards summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.test-badge {
     background: var(--warning-color);
-    color: var(--bg-primary);
-    padding: 0.5rem;
+    color: var(--bg-dark);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.15rem 0.5rem;
     border-radius: 4px;
-    margin-top: 1rem;
-    font-weight: 500;
+}
+
+.test-cards-hint {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    margin: 0.75rem 0;
+    line-height: 1.5;
+}
+
+.test-cards code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: var(--text-primary);
+}
+
+.test-group {
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin: 1rem 0 0.4rem;
+}
+
+.test-group.pass { color: var(--success-color); }
+.test-group.fail { color: #ff6b6b; }
+
+.test-card-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.test-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.15rem 0.75rem;
+    align-items: center;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--border-color);
+}
+
+.test-card-main {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.test-card-number {
+    font-size: 1rem;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+}
+
+.test-card-brand,
+.test-card-result {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+}
+
+.test-card-result { grid-column: 1; }
+
+.test-card-copy {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    background: transparent;
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 0.3rem 0.7rem;
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+    min-width: 4.5rem;
+}
+
+.test-card-copy:hover,
+.test-card-copy:focus-visible {
+    border-color: var(--warning-color);
 }
 
 .spinner {

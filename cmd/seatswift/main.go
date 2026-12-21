@@ -4,11 +4,13 @@
 //	seatswift worker       run only the background workers
 //	seatswift migrate      apply database migrations
 //	seatswift seed         add a demo line-up and demo users
+//	seatswift version      print which code this is
 //	seatswift healthcheck  probe a running API, for container health checks
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"seatswift/internal/app"
+	"seatswift/internal/buildinfo"
 	"seatswift/internal/config"
 	"seatswift/internal/logging"
 	"seatswift/internal/postgres"
@@ -40,6 +43,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	command := "api"
 	if len(args) > 0 {
 		command = args[0]
+	}
+
+	if command == "version" { // Before the configuration, which may be what's broken.
+		return json.NewEncoder(out).Encode(buildinfo.Get())
 	}
 
 	cfg, err := config.Load(config.WithDotEnv(".env", getenv))

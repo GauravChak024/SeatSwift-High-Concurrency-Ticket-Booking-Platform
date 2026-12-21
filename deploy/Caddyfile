@@ -1,0 +1,23 @@
+# The front door on a server: HTTPS for the whole site, and nothing else. nginx
+# behind it does the rest.
+{
+	admin off
+	# Browsers name no site when they open a bare IP address, so say which it is.
+	default_sni {$SITE_ADDRESS}
+	servers {
+		# HTTP/3 would need UDP port 443 open as well.
+		protocols h1 h2
+	}
+}
+
+# A public IP address or a domain that points here. Port 80 sends people on to HTTPS.
+{$SITE_ADDRESS} {
+	tls {
+		issuer acme {
+			# Let's Encrypt certifies IP addresses only for six days at a time. Caddy
+			# renews by itself, for a domain just the same.
+			profile shortlived
+		}
+	}
+	reverse_proxy web:8080
+}

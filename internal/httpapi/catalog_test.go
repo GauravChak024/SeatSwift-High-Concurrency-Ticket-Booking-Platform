@@ -296,6 +296,27 @@ func TestSync(t *testing.T) {
 	}
 }
 
+// The deadline that protects every other request used to cut a sync short on a slow
+// machine, after the line-up had changed but before it had all its shows.
+func TestSyncOutlivesTheRequestDeadline(t *testing.T) {
+	t.Parallel()
+	const deadline = time.Second
+	var healthy atomic.Bool
+	healthy.Store(true)
+	fast := fakeTMDB(t, 15, &healthy)
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/movie/popular" {
+			time.Sleep(deadline + deadline/2)
+		}
+		http.Redirect(w, r, fast+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(slow.Close)
+	a := testkit.New(t, func(c *config.Config) {
+		c.Catalog.TMDBKey, c.Catalog.TMDBBaseURL, c.RequestTimeout = "k", slow.URL, deadline
+	})
+	a.Post("/api/movies/sync", a.User("admin").Token, nil).Want(200)
+}
+
 func TestSyncNeedsEnoughMoviesAndAKey(t *testing.T) {
 	t.Parallel()
 	var healthy atomic.Bool

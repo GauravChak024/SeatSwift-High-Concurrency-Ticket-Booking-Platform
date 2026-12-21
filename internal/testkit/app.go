@@ -52,6 +52,7 @@ func Config(t testing.TB) config.Config {
 	cfg.DB = DBConfig(Database(t))
 	cfg.Redis = RedisConfig(t)
 	cfg.RateLimit.Enabled = false
+	cfg.StatusCacheTTL = 0
 	cfg.Auth.BcryptCost = 4
 	// "In two hours" is tomorrow when the tests run late in the evening.
 	cfg.Booking.WindowDays = 1

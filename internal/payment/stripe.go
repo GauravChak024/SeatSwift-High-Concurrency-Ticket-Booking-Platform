@@ -166,3 +166,14 @@ func (g *Gateway) Refund(ctx context.Context, intentID string) error {
 	}
 	return err
 }
+
+// Health says whether recent calls worked: up, down, or off without a key.
+func (g *Gateway) Health() string {
+	switch {
+	case g.client == nil:
+		return "off"
+	case g.breaker.State() == breaker.Open:
+		return "down"
+	}
+	return "up"
+}

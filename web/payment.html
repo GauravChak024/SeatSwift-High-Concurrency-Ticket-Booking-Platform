@@ -70,6 +70,23 @@
 
                     <div id="payment-message" class="alert" style="display: none;"></div>
 
+                    <!-- Shown only when the server uses a Stripe test key. -->
+                    <details id="test-cards" class="test-cards" open hidden>
+                        <summary>
+                            <span class="test-badge">Test mode</span>
+                            Demo cards: no real money moves
+                        </summary>
+                        <p class="test-cards-hint">
+                            Use any future expiry such as <code>12/34</code> and any CVC such as <code>123</code>.
+                            If a ZIP code is asked for, any one works, such as <code>12345</code>. After a
+                            declined card, type another one into the same form.
+                        </p>
+                        <h3 class="test-group pass">Payment goes through</h3>
+                        <ul id="test-cards-pass" class="test-card-list"></ul>
+                        <h3 class="test-group fail">Payment is declined</h3>
+                        <ul id="test-cards-fail" class="test-card-list"></ul>
+                    </details>
+
                     <form id="payment-form">
                         <div id="payment-element">
                             <!-- Stripe payment element will be inserted here -->
@@ -83,7 +100,6 @@
 
                     <div class="payment-footer">
                         <p>🔒 Secure payment powered by Stripe</p>
-                        <p class="test-mode">Test Mode - Use card: 4242 4242 4242 4242</p>
                     </div>
                 </div>
             </div>

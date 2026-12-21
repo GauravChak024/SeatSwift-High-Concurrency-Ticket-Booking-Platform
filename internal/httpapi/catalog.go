@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -74,8 +75,19 @@ func (s *Server) listShows(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, body{"success": true, "shows": shows})
 }
 
+// syncTimeout covers a new line-up with two weeks of shows, which is 84,000 seats
+// and far more work than a request normally does.
+const syncTimeout = 2 * time.Minute
+
 func (s *Server) syncMovies(w http.ResponseWriter, r *http.Request) error {
-	result, err := s.catalog.Sync(r.Context())
+	// The shows are made after the line-up has been swapped. If the request's own
+	// deadline or a closed tab stopped it in between, films would be on sale with
+	// nothing to book.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), syncTimeout)
+	defer cancel()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(syncTimeout))
+
+	result, err := s.catalog.Sync(ctx)
 	if err != nil {
 		if isExpected(err) {
 			return err

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>System status - SeatSwift</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎬</text></svg>">
+    <link rel="stylesheet" href="css/common.css">
+    <link rel="stylesheet" href="css/support.css">
+    <script type="module" src="js/pages/support.js"></script>
+</head>
+<body>
+    <header id="main-header">
+        <div class="container header-content">
+            <div class="logo">
+                <a href="index.html" class="logo-link"><h1>🎬 SeatSwift</h1></a>
+            </div>
+        </div>
+    </header>
+
+    <main class="container support">
+        <div class="support-title">
+            <h2>System status</h2>
+            <p id="support-checked" class="support-muted">Checking…</p>
+        </div>
+
+        <div id="support-headline" class="support-headline" role="status"></div>
+
+        <section>
+            <h3>Running code</h3>
+            <div id="support-notices"></div>
+            <dl id="support-build"></dl>
+        </section>
+
+        <section>
+            <h3>Services</h3>
+            <div class="support-scroll"><table>
+                <thead><tr><th>Service</th><th>State</th><th>Response</th><th>Details</th></tr></thead>
+                <tbody id="support-services"></tbody>
+            </table></div>
+        </section>
+
+        <section>
+            <h3>Background workers</h3>
+            <div id="support-workers" class="support-cards"></div>
+        </section>
+
+        <section>
+            <h3>Job queue</h3>
+            <div class="support-scroll"><table>
+                <thead><tr><th>Job</th><th>Last done</th><th>Done, 24 h</th><th>Due now</th><th>Running</th><th>Scheduled</th><th>Retrying</th><th>Given up</th></tr></thead>
+                <tbody id="support-jobs"></tbody>
+            </table></div>
+        </section>
+
+        <section>
+            <h3>API servers</h3>
+            <p class="support-muted support-intro">
+                The site runs more than one copy of the API. nginx hands each request to
+                whichever copy is least busy, so one can crash or be replaced while the others
+                keep the site up. Each row is one copy, named by a short ID that changes on every
+                redeploy. A copy that is down does not answer, so it is missing rather than
+                shown as down: compare the count with how many you run.
+            </p>
+            <p id="support-instances-summary" class="support-intro"></p>
+            <div class="support-scroll"><table>
+                <thead><tr><th>Server</th><th>Code it runs</th><th>Started</th><th>Reaches Postgres</th><th>Reaches Redis</th></tr></thead>
+                <tbody id="support-instances"></tbody>
+            </table></div>
+        </section>
+    </main>
+</body>
+</html>

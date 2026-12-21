@@ -1,0 +1,157 @@
+/* System status page */
+
+.logo-link {
+    text-decoration: none;
+    color: inherit;
+}
+
+.support {
+    max-width: 1080px;
+    padding-top: 32px;
+    padding-bottom: 56px;
+}
+
+.support section {
+    margin-top: 40px;
+}
+
+.support h3 {
+    margin-bottom: 12px;
+}
+
+.support-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 20px;
+}
+
+.support-muted {
+    color: var(--text-secondary);
+}
+
+.support-intro {
+    max-width: 75ch;
+    line-height: 1.5;
+    margin-bottom: 12px;
+}
+
+.support code {
+    font-family: ui-monospace, Consolas, monospace;
+}
+
+/* The answer to "is anything wrong?", before any detail. */
+.support-headline {
+    margin-top: 20px;
+    padding: 16px 20px;
+    border-left: 4px solid var(--border-color);
+    background: var(--bg-light);
+}
+
+.support-headline strong {
+    font-size: 18px;
+}
+
+.support-headline ul {
+    margin: 8px 0 0 20px;
+}
+
+.support-headline li {
+    margin-top: 4px;
+}
+
+.support-headline.is-ok { border-color: var(--success-color); }
+.support-headline.is-degraded { border-color: var(--warning-color); }
+.support-headline.is-down { border-color: var(--error-color); }
+
+.support-scroll {
+    overflow-x: auto;
+}
+
+.support table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.support th,
+.support td {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 20px 10px 0;
+    border-bottom: 1px solid var(--border-color);
+    white-space: nowrap;
+}
+
+.support td.is-wide {
+    white-space: normal;
+    min-width: 260px;
+}
+
+.support th,
+.support dt {
+    color: var(--text-secondary);
+    font-weight: 400;
+}
+
+.support dl {
+    display: grid;
+    grid-template-columns: minmax(110px, 160px) 1fr;
+    gap: 8px 16px;
+}
+
+.support dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.support-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+}
+
+.support-card {
+    padding: 18px 20px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-light);
+}
+
+.support-card header {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.support-card h4 {
+    font-size: 17px;
+}
+
+.support-card > p {
+    margin: 4px 0 14px;
+    font-size: 14px;
+}
+
+.support-card dl {
+    grid-template-columns: 96px 1fr;
+    font-size: 14px;
+}
+
+.support-error {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--bg-dark);
+    font: 13px/1.5 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.is-good { color: var(--success-color); }
+.is-bad { color: #ff6b70; font-weight: 600; }
+.is-warn { color: var(--warning-color); }
+
+.support-notice {
+    margin-bottom: 14px;
+    color: var(--warning-color);
+}

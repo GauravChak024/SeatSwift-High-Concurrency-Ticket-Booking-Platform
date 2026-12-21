@@ -16,6 +16,7 @@ import (
 
 	"seatswift/internal/apperr"
 	"seatswift/internal/booking"
+	"seatswift/internal/buildinfo"
 	"seatswift/internal/catalog"
 	"seatswift/internal/config"
 	"seatswift/internal/outbox"
@@ -56,12 +57,13 @@ func New(db *postgres.DB, p *outbox.Processor, b *booking.Engine, c *catalog.Ser
 	return &Workers{db: db, processor: p, bookings: b, catalog: c, cfg: cfg, log: log}
 }
 
-func (w *Workers) interval(name string) time.Duration {
+// Interval is how long a task waits between runs.
+func Interval(cfg config.Worker, name string) time.Duration {
 	switch name {
 	case Expiry:
-		return w.cfg.ExpiryEvery
+		return cfg.ExpiryEvery
 	case Outbox:
-		return max(w.cfg.Poll, time.Second)
+		return max(cfg.Poll, time.Second)
 	default:
 		return maintenanceEvery
 	}
@@ -84,7 +86,7 @@ func (w *Workers) loop(ctx context.Context, name string) {
 			w.log.Error("worker run failed", "worker", name, "err", err)
 		}
 		// A little jitter, so instances started together drift apart.
-		every := w.interval(name)
+		every := Interval(w.cfg, name)
 		select {
 		case <-ctx.Done():
 			return
@@ -180,7 +182,7 @@ func (w *Workers) outboxReporter(ctx context.Context) func(int, error) {
 // record saves a run for the admin API. Bookkeeping must never be the reason a
 // worker stops, so a failure here is only logged.
 func (w *Workers) record(ctx context.Context, name string, started time.Time, result any, failure error) {
-	finished := time.Now()
+	finished, build := time.Now(), buildinfo.Get()
 	var success, failed *time.Time
 	var message *string
 	failures := 0
@@ -200,8 +202,9 @@ func (w *Workers) record(ctx context.Context, name string, started time.Time, re
 	_, err := w.db.Exec(ctx, `
 		INSERT INTO worker_runs AS w
 			(name, instance, interval_seconds, last_started_at, last_finished_at, last_success_at,
-			 last_failure_at, last_duration_ms, last_error, last_result, run_count, failure_count)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11)
+			 last_failure_at, last_duration_ms, last_error, last_result, run_count, failure_count,
+			 build_commit, build_modified)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, NULLIF($12, ''), $13)
 		ON CONFLICT (name) DO UPDATE SET
 			instance = EXCLUDED.instance,
 			interval_seconds = EXCLUDED.interval_seconds,
@@ -213,9 +216,11 @@ func (w *Workers) record(ctx context.Context, name string, started time.Time, re
 			last_error = EXCLUDED.last_error,
 			last_result = COALESCE(EXCLUDED.last_result, w.last_result),
 			run_count = w.run_count + 1,
-			failure_count = w.failure_count + EXCLUDED.failure_count`,
-		name, Instance, int(w.interval(name).Seconds()), started, finished, success, failed,
-		finished.Sub(started).Milliseconds(), message, raw, failures)
+			failure_count = w.failure_count + EXCLUDED.failure_count,
+			build_commit = EXCLUDED.build_commit,
+			build_modified = EXCLUDED.build_modified`,
+		name, Instance, int(Interval(w.cfg, name).Seconds()), started, finished, success, failed,
+		finished.Sub(started).Milliseconds(), message, raw, failures, build.Commit, build.Modified)
 	if err != nil && ctx.Err() == nil {
 		w.log.Warn("worker run not recorded", "worker", name, "err", err)
 	}

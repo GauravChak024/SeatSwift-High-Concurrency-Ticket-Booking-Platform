@@ -18,6 +18,7 @@ import (
 
 	"seatswift/internal/auth"
 	"seatswift/internal/booking"
+	"seatswift/internal/buildinfo"
 	"seatswift/internal/catalog"
 	"seatswift/internal/config"
 	"seatswift/internal/httpapi"
@@ -124,7 +125,7 @@ func (a *App) buildAPI(gateway *payment.Gateway, processor *outbox.Processor) {
 		Config: cfg, Log: a.log, Metrics: a.metrics, DB: a.db, Redis: a.redis, Mailer: a.mailer,
 		Auth: a.auth, OTPs: auth.NewOTPs(a.redis, cfg.Auth.OTP, cfg.Auth.JWTSecret),
 		Catalog: a.catalog, Seats: a.seats, Bookings: a.bookings, Payments: a.payments,
-		Ops: ops.NewService(a.db, a.redis, a.catalog, cfg), Workers: a.workers, Hub: a.hub,
+		Ops: ops.NewService(a.db, a.redis, a.catalog, cfg, ops.Probes{Stripe: gateway.Health, Streams: a.hub.Clients}), Workers: a.workers, Hub: a.hub,
 	}
 	if limits := cfg.RateLimit; limits.Enabled {
 		deps.APILimit = ratelimit.New(a.redis, "api", limits.API, limits.APIWindow)
@@ -181,7 +182,8 @@ func (a *App) Serve(ctx context.Context) error {
 
 	return a.run(ctx,
 		func() error {
-			a.log.Info("api listening", "addr", listener.Addr().String(), "env", a.cfg.Env)
+			a.log.Info("api listening", "addr", listener.Addr().String(), "env", a.cfg.Env,
+				"instance", ops.InstanceID, "commit", buildinfo.Get().Commit)
 			return ignoreClosed(public.Serve(listener))
 		},
 		func(stopCtx context.Context) error {
